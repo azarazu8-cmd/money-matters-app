@@ -107,8 +107,8 @@
        ===================================================================== -->
   <div class="min-h-screen w-full max-w-lg mx-auto bg-[#F8FAFC] dark:bg-slate-950 border-x border-slate-200/70 dark:border-slate-900 flex flex-col relative pb-24">
 
-    <!-- Sticky App Header -->
-    <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
+    <!-- Fixed Non-Scrolling Top Header (Matches Bottom Navigation Behavior) -->
+    <header class="fixed top-0 left-0 right-0 max-w-lg mx-auto z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <div id="header-brand-badge" class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#2563EB] text-white font-extrabold text-sm flex items-center justify-center shadow-xs shrink-0">
           ₹M
@@ -146,7 +146,7 @@
     </header>
 
     <!-- Main Dynamic Screen Content -->
-    <main id="app-content" class="flex-1 px-4 pt-4 pb-6 space-y-4 tab-enter"></main>
+    <main id="app-content" class="flex-1 pt-16 px-4 pb-6 space-y-4 tab-enter"></main>
 
     <!-- Floating Quick-Add Button -->
     <button id="fab-quick-add" onclick="haptic(); openQuickAddMenu()" aria-label="Quick Add" class="fixed bottom-20 right-5 sm:right-[calc(50%-236px)] z-30 p-3.5 rounded-full bg-gradient-to-r from-[#1E3A8A] to-[#2563EB] text-white shadow-lg shadow-blue-900/30 active:scale-90 transition flex items-center justify-center">
