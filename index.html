@@ -235,6 +235,8 @@
     let expandedSettledEmiIds = {};
     let expandedEmiRowIds = {};
     let showMergedEmiBreakdown = {};
+    let expandedChitMonthNos = {};
+    let showAllFutureChitMonths = false;
     let selectedExpenseYear = INITIAL_DEVICE_DATE.year;
     let selectedExpenseMonthIdx = INITIAL_DEVICE_DATE.monthIdx;
     let expenseCategoryFilter = 'All';
@@ -440,6 +442,12 @@
         { id: 'rb1', title: 'Wi-Fi / Broadband', category: 'Recharge & Bills', amount: 999, dueDay: 10, mode: 'UPI', paidMonths: {} },
         { id: 'rb2', title: 'Electricity Bill', category: 'Recharge & Bills', amount: 1450, dueDay: 15, mode: 'UPI', paidMonths: {} }
       ],
+      quickSpendPresets: [
+        { id: 'qp_petrol', icon: '⛽', label: 'Petrol', category: 'Fuel', subCategory: 'Petrol', amount: 500, mode: 'UPI' },
+        { id: 'qp_tea', icon: '☕', label: 'Tea & Snacks', category: 'Food & Dining', subCategory: 'Coffee & Snacks', amount: 50, mode: 'UPI' },
+        { id: 'qp_milk', icon: '🥛', label: 'Milk & Dairy', category: 'Groceries', subCategory: 'Milk & Dairy', amount: 60, mode: 'UPI' },
+        { id: 'qp_auto', icon: '🚕', label: 'Auto / Cab', category: 'Travel', subCategory: 'Auto / Cab', amount: 100, mode: 'UPI' }
+      ],
       chitSettings: {
         monthlyContribution: 30000,
         totalMembers: 30,
@@ -575,6 +583,9 @@
       }
       if (!Array.isArray(data.recurringBills)) {
         data.recurringBills = JSON.parse(JSON.stringify(DEFAULT_APP_DATA.recurringBills));
+      }
+      if (!Array.isArray(data.quickSpendPresets)) {
+        data.quickSpendPresets = JSON.parse(JSON.stringify(DEFAULT_APP_DATA.quickSpendPresets));
       }
       if (!Array.isArray(data.favorites)) {
         data.favorites = [];
@@ -1583,6 +1594,23 @@
         }
       });
 
+      const monthKey = `${dev.year}-${dev.monthIdx}`;
+      (appData.recurringBills || []).forEach(rb => {
+        if ((rb.paidMonths || {})[monthKey]) return;
+        const dueDay = Math.max(1, Math.min(28, Number(rb.dueDay) || 10));
+        let dueDate = new Date(today.getFullYear(), today.getMonth(), dueDay);
+        if (dueDate < today) dueDate = new Date(today.getFullYear(), today.getMonth() + 1, dueDay);
+        const daysLeft = Math.round((dueDate - today) / (1000 * 60 * 60 * 24));
+        if (daysLeft <= 15) {
+          reminders.push({
+            title: `${rb.title} (${formatOrdinalDay(dueDay)})`,
+            amount: Number(rb.amount) || 0,
+            daysLeft: Math.max(0, daysLeft),
+            tab: 'tools'
+          });
+        }
+      });
+
       return reminders.sort((a, b) => a.daysLeft - b.daysLeft);
     }
 
@@ -1607,7 +1635,13 @@
       }
       const fabBtn = document.getElementById('fab-quick-add');
       if (fabBtn) {
-        fabBtn.className = `fixed bottom-20 right-5 sm:right-[calc(50%-236px)] z-30 p-3.5 rounded-full bg-gradient-to-r ${pal.heroBg} text-white shadow-lg active:scale-90 transition flex items-center justify-center`;
+        if (currentTab === 'overview') {
+          fabBtn.style.display = 'flex';
+          fabBtn.className = `fixed bottom-20 right-5 sm:right-[calc(50%-236px)] z-30 p-3.5 rounded-full bg-gradient-to-r ${pal.heroBg} text-white shadow-lg active:scale-90 transition flex items-center justify-center`;
+        } else {
+          fabBtn.style.display = 'none';
+          fabBtn.classList.add('hidden');
+        }
       }
     }
 
@@ -1619,6 +1653,11 @@
 
     function switchTab(tab) {
       currentTab = tab;
+      const fabBtn = document.getElementById('fab-quick-add');
+      if (fabBtn) {
+        fabBtn.style.display = tab === 'overview' ? 'flex' : 'none';
+        fabBtn.classList.toggle('hidden', tab !== 'overview');
+      }
       const pal = getActiveThemePalette();
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const active = btn.dataset.tab === tab;
@@ -1897,9 +1936,9 @@
           </div>
 
           <div class="flex items-center gap-1.5">
-            <button onclick="haptic(); openThemePaletteModal()" title="Change App Color Theme" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 shadow-xs text-[11px] font-bold active:scale-95 transition">
+            <button onclick="haptic(); openThemePaletteModal()" title="Change App Color Theme" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 shadow-xs text-[11px] font-bold active:scale-95 transition">
               <span class="w-3 h-3 rounded-full" style="background:${pal.swatch}"></span>
-              <span>Theme</span>
+              <span class="text-slate-600 dark:text-slate-300">Theme</span>
             </button>
           </div>
         </div>
@@ -1980,7 +2019,7 @@
           <section class="bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300">⏰ Upcoming Due Reminders</span>
-              <span class="text-[10px] font-bold text-amber-700 dark:text-amber-400">${reminders.length} active</span>
+              <button onclick="haptic(); openDueCalendarModal()" class="text-[10px] font-extrabold text-amber-800 dark:text-amber-300 underline">Full Calendar (${reminders.length}) ›</button>
             </div>
             <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
               ${reminders.map(r => `
@@ -2198,59 +2237,128 @@
         </div>
 
         <section class="space-y-2.5">
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 px-0.5">24-Month Auction Schedule</h3>
-          ${appData.chitSchedule.map(row => {
-            const isCurrent = row.monthNo === currentMonthNo;
-            const hasTwoBids = (row.bids || []).length >= 2;
-            const wonByMe = Boolean(row.wonByMe);
-            const priorUnpaidSum = appData.chitSchedule
-              .filter(prev => prev.monthNo < row.monthNo && !prev.completed)
-              .reduce((s, prev) => s + (Number(prev.yourContribution) || 30000), 0);
-            const effectivePay = row.completed ? row.yourContribution : ((Number(row.yourContribution) || 30000) + priorUnpaidSum);
-            return `
-              <div onclick="haptic(); openChitEditModal(${row.monthNo})" class="cursor-pointer rounded-2xl p-3.5 border ${wonByMe ? 'bg-gradient-to-r from-amber-50 via-yellow-50/80 to-emerald-50/70 dark:from-amber-950/50 dark:via-slate-900 dark:to-emerald-950/40 border-amber-400 dark:border-amber-500 ring-2 ring-amber-400/40 shadow-soft' : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800 shadow-xs'} transition">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-7 h-7 rounded-xl ${wonByMe ? 'bg-amber-500 text-white shadow-xs' : (row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300')} text-xs font-extrabold flex items-center justify-center shrink-0">
-                      ${wonByMe ? '🏆' : 'M' + row.monthNo}
-                    </span>
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <p class="text-xs font-extrabold truncate">${wonByMe ? 'M' + row.monthNo + ' • ' : ''}${row.month}</p>
-                        ${wonByMe ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs">🏆 Won by You</span>` : ''}
-                        ${isCurrent ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${pal.primaryBg} text-white">Current</span>` : ''}
-                        ${hasTwoBids ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">2 Bids</span>` : ''}
+          <div class="flex items-center justify-between px-0.5">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">24-Month Auction Schedule</h3>
+            <span class="text-[10px] font-semibold text-slate-400">Current open • Future merged</span>
+          </div>
+          ${(() => {
+            const pastAndCurrentRows = appData.chitSchedule.filter(r => r.monthNo <= currentMonthNo);
+            const futureRows = appData.chitSchedule.filter(r => r.monthNo > currentMonthNo);
+            const futureTotalAmt = futureRows.reduce((s, r) => s + (Number(r.yourContribution) || 30000), 0);
+
+            const renderChitRow = row => {
+              const isCurrent = row.monthNo === currentMonthNo;
+              const hasTwoBids = (row.bids || []).length >= 2;
+              const wonByMe = Boolean(row.wonByMe);
+              const isExpanded = isCurrent || Boolean(expandedChitMonthNos[row.monthNo]);
+              const priorUnpaidSum = appData.chitSchedule
+                .filter(prev => prev.monthNo < row.monthNo && !prev.completed)
+                .reduce((s, prev) => s + (Number(prev.yourContribution) || 30000), 0);
+              const effectivePay = row.completed ? row.yourContribution : ((Number(row.yourContribution) || 30000) + priorUnpaidSum);
+              const primaryWinner = (row.bids && row.bids[0]) ? row.bids[0].winner : '';
+
+              if (!isExpanded) {
+                return `
+                  <div onclick="haptic(); expandedChitMonthNos[${row.monthNo}]=true; renderCurrentTab()" class="cursor-pointer rounded-2xl px-3 py-2.5 border ${wonByMe ? 'bg-gradient-to-r from-amber-50 to-emerald-50/60 dark:from-amber-950/40 dark:to-slate-900 border-amber-400/80' : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800'} shadow-xs flex items-center justify-between gap-2 transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-6 h-6 rounded-lg ${wonByMe ? 'bg-amber-500 text-white' : (row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300')} text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                        ${wonByMe ? '🏆' : 'M' + row.monthNo}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <p class="text-xs font-extrabold truncate">${row.month}</p>
+                          ${wonByMe ? `<span class="px-1.5 py-0.5 rounded text-[8px] font-extrabold bg-amber-500 text-white shrink-0">Won</span>` : ''}
+                          ${hasTwoBids ? `<span class="px-1.5 py-0.5 rounded text-[8px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 shrink-0">2 Bids</span>` : ''}
+                        </div>
+                        <p class="text-[10px] text-slate-500 truncate">
+                          ${row.completed ? `${formatCompactINR(effectivePay)}${primaryWinner ? ' • ' + primaryWinner : ''}` : `Pay ${formatCompactINR(effectivePay)}`}
+                        </p>
                       </div>
-                      <p class="text-[11px] text-slate-500">Your Pay: ${formatINR(effectivePay, 0)}${row.monthNo === 24 ? ' (Final Adj.)' : ''}</p>
-                      ${!row.completed && priorUnpaidSum > 0 ? `<p class="text-[10px] text-amber-600 dark:text-amber-400 font-bold">↪ Includes ${formatINR(priorUnpaidSum, 0)} carried forward</p>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span class="px-2 py-0.5 rounded-full text-[9px] font-bold ${row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+                        ${row.completed ? '✓ Done' : 'Upcoming'}
+                      </span>
+                      <span class="text-slate-400 text-[11px] font-bold px-1">▾</span>
                     </div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="event.stopPropagation(); haptic(); toggleFavoriteItem({ id: 'fav_chit_${row.monthNo}', type: 'chit', title: 'Chit M${row.monthNo}', subtitle: '${row.month}', tab: 'chit' })" title="Star / Save Chit Month" class="w-7 h-7 rounded-xl flex items-center justify-center text-sm transition ${isFavoriteItem('fav_chit_' + row.monthNo) ? 'bg-amber-100 dark:bg-amber-950 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500'}">
-                      ${isFavoriteItem('fav_chit_' + row.monthNo) ? '★' : '☆'}
-                    </button>
-                    <span class="px-2 py-1 rounded-full text-[10px] font-bold ${wonByMe ? 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200' : (row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500')}">
-                      ${row.completed ? 'Completed' : (priorUnpaidSum > 0 ? 'Due + Prev' : 'Upcoming')}
-                    </span>
-                  </div>
-                </div>
+                `;
+              }
 
-                ${(row.bids && row.bids.length > 0) ? `
-                  <div class="mt-2.5 pt-2 border-t ${wonByMe ? 'border-amber-200/80 dark:border-amber-800/60' : 'border-slate-100 dark:border-slate-800'} space-y-1">
-                    ${row.bids.map((b, idx) => {
-                      const isSelfBid = Boolean(b.isSelf) || /you|self/i.test(b.winner || '') || (wonByMe && row.bids.length === 1 && idx === 0);
-                      return `
-                        <div class="flex items-center justify-between text-[11px] ${isSelfBid ? 'bg-amber-100/80 dark:bg-amber-900/40 border border-amber-300/70 dark:border-amber-700/60' : 'bg-slate-50 dark:bg-slate-800/60'} px-2.5 py-1.5 rounded-xl">
-                          <span class="font-bold truncate">${row.bids.length > 1 ? `#${idx + 1} ` : ''}${isSelfBid ? '🏆 ' : ''}${b.winner}</span>
-                          <span class="text-slate-600 dark:text-slate-300 shrink-0">Bid ${formatCompactINR(b.bidAmount)} • Payout <strong class="${isSelfBid ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-800 dark:text-slate-200'}">${formatCompactINR(b.payout)}</strong></span>
+              return `
+                <div onclick="haptic(); openChitEditModal(${row.monthNo})" class="cursor-pointer rounded-2xl p-3.5 border ${wonByMe ? 'bg-gradient-to-r from-amber-50 via-yellow-50/80 to-emerald-50/70 dark:from-amber-950/50 dark:via-slate-900 dark:to-emerald-950/40 border-amber-400 dark:border-amber-500 ring-2 ring-amber-400/40 shadow-soft' : (isCurrent ? 'bg-white dark:bg-slate-900 border-blue-400/70 dark:border-blue-700 shadow-soft' : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800 shadow-xs')} transition">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-7 h-7 rounded-xl ${wonByMe ? 'bg-amber-500 text-white shadow-xs' : (row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300')} text-xs font-extrabold flex items-center justify-center shrink-0">
+                        ${wonByMe ? '🏆' : 'M' + row.monthNo}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <p class="text-xs font-extrabold truncate">${wonByMe ? 'M' + row.monthNo + ' • ' : ''}${row.month}</p>
+                          ${wonByMe ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs">🏆 Won by You</span>` : ''}
+                          ${isCurrent ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${pal.primaryBg} text-white">Current</span>` : ''}
+                          ${hasTwoBids ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">2 Bids</span>` : ''}
                         </div>
-                      `;
-                    }).join('')}
+                        <p class="text-[11px] text-slate-500">Your Pay: ${formatINR(effectivePay, 0)}${row.monthNo === 24 ? ' (Final Adj.)' : ''}</p>
+                        ${!row.completed && priorUnpaidSum > 0 ? `<p class="text-[10px] text-amber-600 dark:text-amber-400 font-bold">↪ Includes ${formatINR(priorUnpaidSum, 0)} carried forward</p>` : ''}
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button type="button" onclick="event.stopPropagation(); haptic(); toggleFavoriteItem({ id: 'fav_chit_${row.monthNo}', type: 'chit', title: 'Chit M${row.monthNo}', subtitle: '${row.month}', tab: 'chit' })" title="Star / Save Chit Month" class="w-7 h-7 rounded-xl flex items-center justify-center text-sm transition ${isFavoriteItem('fav_chit_' + row.monthNo) ? 'bg-amber-100 dark:bg-amber-950 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500'}">
+                        ${isFavoriteItem('fav_chit_' + row.monthNo) ? '★' : '☆'}
+                      </button>
+                      <span class="px-2 py-1 rounded-full text-[10px] font-bold ${wonByMe ? 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200' : (row.completed ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500')}">
+                        ${row.completed ? 'Completed' : (priorUnpaidSum > 0 ? 'Due + Prev' : 'Upcoming')}
+                      </span>
+                      ${!isCurrent ? `
+                        <button type="button" onclick="event.stopPropagation(); haptic(); delete expandedChitMonthNos[${row.monthNo}]; renderCurrentTab()" title="Minimize" class="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 text-xs font-extrabold flex items-center justify-center">▴</button>
+                      ` : ''}
+                    </div>
+                  </div>
+
+                  ${(row.bids && row.bids.length > 0) ? `
+                    <div class="mt-2.5 pt-2 border-t ${wonByMe ? 'border-amber-200/80 dark:border-amber-800/60' : 'border-slate-100 dark:border-slate-800'} space-y-1">
+                      ${row.bids.map((b, idx) => {
+                        const isSelfBid = Boolean(b.isSelf) || /you|self/i.test(b.winner || '') || (wonByMe && row.bids.length === 1 && idx === 0);
+                        return `
+                          <div class="flex items-center justify-between text-[11px] ${isSelfBid ? 'bg-amber-100/80 dark:bg-amber-900/40 border border-amber-300/70 dark:border-amber-700/60' : 'bg-slate-50 dark:bg-slate-800/60'} px-2.5 py-1.5 rounded-xl">
+                            <span class="font-bold truncate">${row.bids.length > 1 ? `#${idx + 1} ` : ''}${isSelfBid ? '🏆 ' : ''}${b.winner}</span>
+                            <span class="text-slate-600 dark:text-slate-300 shrink-0">Bid ${formatCompactINR(b.bidAmount)} • Payout <strong class="${isSelfBid ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-800 dark:text-slate-200'}">${formatCompactINR(b.payout)}</strong></span>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            };
+
+            const mergedFutureSection = futureRows.length > 0 ? `
+              <div class="rounded-2xl p-3.5 bg-slate-50 dark:bg-slate-900/90 border border-dashed border-slate-300 dark:border-slate-700 space-y-2.5">
+                <div onclick="haptic(); showAllFutureChitMonths = !showAllFutureChitMonths; renderCurrentTab()" class="cursor-pointer flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="px-2 h-7 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                      M${futureRows[0].monthNo}–M${futureRows[futureRows.length - 1].monthNo}
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-xs font-extrabold truncate">${futureRows.length} Future Months Merged (${futureRows[0].month.split(' ')[0]} ${futureRows[0].month.split(' ')[1]} – ${futureRows[futureRows.length - 1].month})</p>
+                      <p class="text-[10px] text-slate-500">Combined Future Payable: <strong>${formatINR(futureTotalAmt, 0)}</strong> (₹30,000/mo)</p>
+                    </div>
+                  </div>
+                  <button type="button" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
+                    ${showAllFutureChitMonths ? 'Merge ▴' : 'Expand ▾'}
+                  </button>
+                </div>
+                ${showAllFutureChitMonths ? `
+                  <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                    ${futureRows.map(renderChitRow).join('')}
                   </div>
                 ` : ''}
               </div>
-            `;
-          }).join('')}
+            ` : '';
+
+            return pastAndCurrentRows.map(renderChitRow).join('') + mergedFutureSection;
+          })()}
         </section>
       `;
     }
@@ -2485,91 +2593,102 @@
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
           </div>
+
+          <!-- ⚡ 1-Tap Quick-Spend Presets Strip -->
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">⚡ 1-Tap Quick Spends</span>
+              <button type="button" onclick="haptic(); openQuickSpendPresetsModal()" class="text-[10px] font-extrabold ${pal.textAccent}">+ Edit Presets</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              ${(appData.quickSpendPresets || []).map(qp => `
+                <button type="button" onclick="haptic(); triggerQuickSpendPreset('${qp.id}')" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-left active:scale-95 transition flex items-center gap-2.5 min-w-0">
+                  <span class="text-base shrink-0 leading-none">${qp.icon || '⚡'}</span>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-extrabold leading-tight truncate">${qp.label}</p>
+                    <p class="text-[10px] font-bold text-slate-500 mt-0.5 truncate">${formatINR(qp.amount, 0)} • ${qp.mode || 'UPI'}</p>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
         </section>
 
+        <!-- Category Breakdown & Budget Caps -->
         ${catEntries.length > 0 ? `
           <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-[#E2E8F0] dark:border-slate-800 shadow-xs space-y-2.5">
             <div class="flex items-center justify-between">
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Category & Sub-Category Breakdown</h3>
-              ${expenseCategoryFilter !== 'All' ? `<span class="text-[10px] font-bold ${pal.textAccent}">Filtered: ${expenseCategoryFilter}</span>` : ''}
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">Category Split</h3>
+              ${expenseCategoryFilter !== 'All' ? `<button onclick="haptic(); expenseCategoryFilter='All'; expenseSubCategoryFilter='All'; renderCurrentTab()" class="text-[11px] font-bold ${pal.textAccent}">Show All</button>` : ''}
             </div>
-            ${catEntries.map(([catName, catTotal]) => {
-              const budgetCap = Number((appData.categoryBudgets || {})[catName]) || 0;
-              const pct = budgetCap > 0
-                ? Math.min(100, Math.round((catTotal / budgetCap) * 100))
-                : (exp.totalMonth > 0 ? Math.round((catTotal / exp.totalMonth) * 100) : 0);
-              const overBudget = budgetCap > 0 && catTotal > budgetCap;
-              const warnBudget = budgetCap > 0 && !overBudget && catTotal >= budgetCap * 0.8;
-              const barColor = overBudget ? 'bg-rose-600' : (warnBudget ? 'bg-amber-500' : pal.primaryBg);
-              const catObj = appData.expenseCategories.find(c => c.name === catName);
-              const isSelectedCat = expenseCategoryFilter === catName;
-              const subEntries = Object.entries(subTotalsForActiveCat).sort((a, b) => b[1] - a[1]);
-              return `
-                <div class="space-y-1.5">
-                  <div onclick="haptic(); expenseCategoryFilter = expenseCategoryFilter === '${catName}' ? 'All' : '${catName}'; expenseSubCategoryFilter = 'All'; renderCurrentTab()" class="cursor-pointer space-y-1">
+            <div class="space-y-2">
+              ${catEntries.map(([cat, amt]) => {
+                const catObj = appData.expenseCategories.find(c => c.name === cat);
+                const icon = catObj ? catObj.icon : '💸';
+                const cap = Number((appData.categoryBudgets || {})[cat]) || 0;
+                const pct = exp.totalMonth > 0 ? Math.round((amt / exp.totalMonth) * 100) : 0;
+                const overCap = cap > 0 && amt > cap;
+                return `
+                  <div onclick="haptic(); expenseCategoryFilter = (expenseCategoryFilter === '${cat.replace(/'/g, "\\'")}' ? 'All' : '${cat.replace(/'/g, "\\'")}'); expenseSubCategoryFilter='All'; renderCurrentTab()" class="cursor-pointer p-2.5 rounded-xl ${expenseCategoryFilter === cat ? pal.softBg + ' border border-blue-200 dark:border-blue-800' : 'bg-slate-50 dark:bg-slate-800/60'} space-y-1">
                     <div class="flex items-center justify-between text-xs">
-                      <span class="font-bold">${catObj ? catObj.icon + ' ' : ''}${catName} ${overBudget ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold">Over Cap</span>' : ''}</span>
-                      <span class="font-extrabold">${formatINR(catTotal, 0)} <span class="text-[10px] font-normal text-slate-400">${budgetCap > 0 ? '/ ' + formatINR(budgetCap, 0) : '(' + pct + '%)'}</span></span>
+                      <span class="font-extrabold">${icon} ${cat} <span class="text-[10px] font-normal text-slate-400">(${pct}%)</span></span>
+                      <span class="font-extrabold ${overCap ? 'text-rose-600' : ''}">${formatINR(amt, 0)}${cap > 0 ? ` <span class="text-[10px] font-normal text-slate-400">/ ${formatCompactINR(cap)}</span>` : ''}</span>
                     </div>
-                    <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div style="width:${pct}%" class="h-full ${barColor} rounded-full"></div>
+                    <div class="w-full h-1.5 bg-slate-200/70 dark:bg-slate-700 rounded-full overflow-hidden">
+                      <div style="width:${cap > 0 ? Math.min(100, Math.round((amt / cap) * 100)) : pct}%" class="h-full ${overCap ? 'bg-rose-600' : pal.primaryBg} rounded-full"></div>
                     </div>
                   </div>
-                  ${isSelectedCat && subEntries.length > 0 ? `
-                    <div class="flex flex-wrap gap-1.5 pt-1 pl-2">
-                      ${subEntries.map(([subName, subAmt]) => `
-                        <button onclick="haptic(); expenseSubCategoryFilter = expenseSubCategoryFilter === '${subName}' ? 'All' : '${subName}'; renderCurrentTab()" class="px-2 py-1 rounded-lg text-[10px] font-bold border transition ${expenseSubCategoryFilter === subName ? pal.primaryBg + ' text-white border-transparent' : 'bg-slate-50 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">
-                          ${subName}: ${formatINR(subAmt, 0)}
-                        </button>
-                      `).join('')}
-                    </div>
-                  ` : ''}
-                </div>
-              `;
-            }).join('')}
+                `;
+              }).join('')}
+            </div>
+
+            ${expenseCategoryFilter !== 'All' && Object.keys(subTotalsForActiveCat).length > 0 ? `
+              <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <button onclick="haptic(); expenseSubCategoryFilter='All'; renderCurrentTab()" class="px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 ${expenseSubCategoryFilter === 'All' ? pal.primaryBg + ' text-white' : 'bg-slate-100 dark:bg-slate-800'}">All Subs</button>
+                ${Object.entries(subTotalsForActiveCat).map(([sub, sAmt]) => `
+                  <button onclick="haptic(); expenseSubCategoryFilter='${sub.replace(/'/g, "\\'")}'; renderCurrentTab()" class="px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 ${expenseSubCategoryFilter === sub ? pal.primaryBg + ' text-white' : 'bg-slate-100 dark:bg-slate-800'}">${sub} (${formatCompactINR(sAmt)})</button>
+                `).join('')}
+              </div>
+            ` : ''}
           </section>
         ` : ''}
 
+        <!-- Payment Mode Filter Pills -->
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          ${['All', 'UPI', 'Cash', 'Card'].map(mode => `
-            <button onclick="haptic(); expenseModeFilter='${mode}'; renderCurrentTab()" class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${expenseModeFilter === mode ? pal.deepBg + ' text-white' : 'bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800'}">${mode}</button>
+          ${['All', 'UPI', 'Cash', 'Card'].map(m => `
+            <button onclick="haptic(); expenseModeFilter='${m}'; renderCurrentTab()" class="px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 ${expenseModeFilter === m ? pal.deepBg + ' text-white' : 'bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800'}">${m}</button>
           `).join('')}
-          ${expenseCategoryFilter !== 'All' ? `<button onclick="haptic(); expenseCategoryFilter='All'; expenseSubCategoryFilter='All'; renderCurrentTab()" class="px-3 py-1.5 rounded-xl text-xs font-bold ${pal.softBg} ${pal.textAccent} shrink-0">✕ ${expenseCategoryFilter}</button>` : ''}
-          ${expenseSubCategoryFilter !== 'All' ? `<button onclick="haptic(); expenseSubCategoryFilter='All'; renderCurrentTab()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">✕ ${expenseSubCategoryFilter}</button>` : ''}
         </div>
 
+        <!-- Spend Entries List -->
         <section class="space-y-2">
+          <div class="flex items-center justify-between px-0.5">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Transactions (${visibleExpenses.length})</h3>
+          </div>
           ${visibleExpenses.length === 0 ? `
-            <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center border border-[#E2E8F0] dark:border-slate-800">
-              <p class="text-xs font-bold text-slate-500">No spends recorded for ${MONTHS_SHORT[selectedExpenseMonthIdx]} ${selectedExpenseYear}</p>
-              <button onclick="haptic(); openAddExpenseModal()" class="mt-3 px-4 py-2 rounded-xl ${pal.primaryBg} text-white text-xs font-bold">+ Add First Expense</button>
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center border border-[#E2E8F0] dark:border-slate-800 text-xs text-slate-400">
+              No spend entries for ${MONTHS_SHORT[selectedExpenseMonthIdx]} ${selectedExpenseYear}. Tap <strong>+ Spend</strong> or a <strong>⚡ Quick Spend</strong> above!
             </div>
           ` : visibleExpenses.map(item => {
             const catObj = appData.expenseCategories.find(c => c.name === item.category);
+            const icon = catObj ? catObj.icon : '💸';
             return `
               <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-[#E2E8F0] dark:border-slate-800 shadow-xs flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <div class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-base shrink-0">
-                    ${catObj ? catObj.icon : '💸'}
-                  </div>
+                  <span class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-base shrink-0">${icon}</span>
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <p class="text-xs font-extrabold truncate">${item.note || item.subCategory || item.category}</p>
-                      ${item.refKey ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${pal.softBg} ${pal.textAccent}">Auto-Synced</span>` : ''}
-                    </div>
-                    <p class="text-[10px] text-slate-500 mt-0.5">${item.category}${item.subCategory ? ' › <strong>' + item.subCategory + '</strong>' : ''} • ${item.date} • <strong>${item.mode}</strong></p>
+                    <p class="text-xs font-extrabold truncate">${item.note || item.subCategory || item.category}</p>
+                    <p class="text-[10px] text-slate-500 truncate">${item.category} • ${item.subCategory || 'General'} • ${formatIsoDateShort(item.date)}</p>
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" onclick="haptic(); toggleFavoriteItem({ id: 'fav_exp_${item.id}', type: 'spend', title: '${(item.note || item.subCategory || item.category).replace(/'/g, "\\'")}', subtitle: '${item.category} • ${formatINR(item.amount, 0)}', tab: 'expenses' })" title="Star / Save Spend" class="p-1.5 rounded-lg text-xs transition ${isFavoriteItem('fav_exp_' + item.id) ? 'bg-amber-100 dark:bg-amber-950 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500'}">
-                    ${isFavoriteItem('fav_exp_' + item.id) ? '★' : '☆'}
-                  </button>
-                  ${item.receiptImg ? `<button onclick="haptic(); viewAttachedReceipt('${(item.note || item.category).replace(/'/g, "\\'")}', '${item.receiptImg}')" title="View Receipt" class="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 text-[10px] font-bold">📎</button>` : ''}
-                  <span class="text-xs font-extrabold">${formatINR(item.amount, 0)}</span>
-                  ${!item.refKey ? `
-                    <button onclick="haptic(); openEditExpenseModal('${item.id}')" title="Edit Spend" class="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">✎</button>
-                    <button onclick="haptic(); deleteExpenseEntry('${item.id}')" title="Delete Spend" class="p-1.5 text-slate-400 hover:text-rose-600 text-xs">✕</button>
-                  ` : ''}
+                  <div class="text-right mr-1">
+                    <p class="text-xs font-extrabold">${formatINR(item.amount, 0)}</p>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${item.mode}</span>
+                  </div>
+                  ${item.receiptImg ? `<button type="button" onclick="haptic(); viewAttachedReceipt('${(item.note || item.category).replace(/'/g, "\\'")}', '${item.receiptImg}')" title="View Receipt" class="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600 text-[11px] font-bold">📎</button>` : ''}
+                  <button type="button" onclick="haptic(); openEditExpenseModal('${item.id}')" title="Edit Spend" class="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold">✎</button>
+                  <button type="button" onclick="haptic(); deleteExpenseEntry('${item.id}')" title="Delete Spend" class="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 text-[11px] font-bold">✕</button>
                 </div>
               </div>
             `;
@@ -2582,212 +2701,211 @@
       const emi = getEmiMetrics();
       const tracker = emi.tracker;
       const pal = getActiveThemePalette();
-      const dev = getDeviceDateInfo();
-      const currentMonthShortLabel = `${dev.monthShort} ${dev.year}`.toLowerCase();
-      const allMonthsOver = emi.computedRows.length > 0 && emi.pendingCount === 0;
-      const isBreakdownOpen = Boolean(showMergedEmiBreakdown[tracker.id]);
-      const firstMonthLabel = emi.computedRows[0]?.month || '';
-      const lastMonthLabel = emi.computedRows[emi.computedRows.length - 1]?.month || '';
-      const tenurePct = emi.computedRows.length > 0 ? Math.round((emi.settledCount / emi.computedRows.length) * 100) : 0;
-      const currentCalendarRow = emi.computedRows.find(r => (r.month || '').toLowerCase() === currentMonthShortLabel);
-      const nextPendingRow = emi.computedRows.find(r => !r.settled);
-      const primaryFocusRow = (currentCalendarRow && !currentCalendarRow.settled) ? currentCalendarRow : nextPendingRow;
-
-      // Sort EMI trackers: Active EMIs first, Completed/Settled EMIs last
-      const sortedEmiTrackers = [...appData.emiTrackers].sort((a, b) => {
-        const aDone = a.settled || ((a.rows || []).length > 0 && (a.rows || []).every(r => r.settled));
-        const bDone = b.settled || ((b.rows || []).length > 0 && (b.rows || []).every(r => r.settled));
-        if (aDone !== bDone) return aDone ? 1 : -1;
-        return 0;
-      });
-
-      // Order rows: Current/Active focus month at top, other pending rows, then settled past rows
-      const orderedEmiRows = [
-        ...(primaryFocusRow ? [primaryFocusRow] : []),
-        ...emi.computedRows.filter(r => !r.settled && (!primaryFocusRow || r.id !== primaryFocusRow.id)),
-        ...emi.computedRows.filter(r => r.settled && (!primaryFocusRow || r.id !== primaryFocusRow.id))
-      ];
+      const isAllSettled = tracker.settled || (emi.computedRows.length > 0 && emi.settledCount === emi.computedRows.length);
+      const showBreakdown = Boolean(showMergedEmiBreakdown[tracker.id]);
 
       return `
-        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          ${sortedEmiTrackers.map(t => {
-            const tDone = t.settled || ((t.rows || []).length > 0 && (t.rows || []).every(r => r.settled));
-            return `
-              <button onclick="haptic(); selectedEmiTrackerId='${t.id}'; renderCurrentTab()" class="px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 transition ${t.id === tracker.id ? pal.deepBg + ' text-white' : (tDone ? 'bg-slate-100/80 dark:bg-slate-900/60 text-slate-400 border border-[#E2E8F0] dark:border-slate-800' : 'bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800')}">
-                ${tDone ? '✓ ' : ''}${t.title}
-              </button>
-            `;
-          }).join('')}
-          <button onclick="haptic(); openNewEmiTrackerModal()" class="px-3 py-2 rounded-xl text-xs font-bold ${pal.softBg} ${pal.textAccent} shrink-0">+ New EMI / Loan</button>
-        </div>
-
-        <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border ${allMonthsOver ? 'border-emerald-300 dark:border-emerald-800' : 'border-[#E2E8F0] dark:border-slate-800'} shadow-xs space-y-3">
-          <div class="flex items-start justify-between gap-2">
+        <!-- EMI Tracker Switcher & Create Button -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-[#E2E8F0] dark:border-slate-800 shadow-xs space-y-3">
+          <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">${tracker.type}</span>
-                ${allMonthsOver ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">✓ Plan Merged • 100% Over</span>` : ''}
-              </div>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">EMI & Reimbursement Ledger</span>
               <h2 class="text-base font-extrabold mt-0.5">${tracker.title}</h2>
-              <p class="text-[11px] text-slate-500">${tracker.lender} • ${emi.settledCount}/${emi.computedRows.length} settled</p>
+              <p class="text-[11px] text-slate-500">${tracker.lender} • ${tracker.type}</p>
             </div>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="haptic(); toggleFavoriteItem({ id: 'fav_emi_${tracker.id}', type: 'emi', title: '${tracker.title.replace(/'/g, "\\'")}', subtitle: '${tracker.lender}', tab: 'emi' })" title="Star / Save EMI" class="px-2.5 py-1.5 rounded-xl text-xs font-bold transition ${isFavoriteItem('fav_emi_' + tracker.id) ? 'bg-amber-100 dark:bg-amber-950 text-amber-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-amber-500'}">
-                ${isFavoriteItem('fav_emi_' + tracker.id) ? '★' : '☆'}
-              </button>
-              <button onclick="haptic(); toggleTrackerSettled('${tracker.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${allMonthsOver ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800'}">
-                ${allMonthsOver ? '✓ Completed' : 'Settle All'}
-              </button>
-              <button onclick="haptic(); shareEmiLedger()" class="px-2.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[11px] font-bold">Share</button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="haptic(); shareEmiLedger()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Share</button>
+              <button type="button" onclick="haptic(); openNewEmiTrackerModal()" class="px-3 py-1.5 rounded-xl ${pal.primaryBg} text-white text-xs font-bold">+ EMI</button>
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 text-center pt-1">
-            <div class="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70">
-              <p class="text-[10px] text-slate-500">Total Billed</p>
-              <p class="text-xs font-extrabold mt-0.5">${formatINR(emi.totalDeductedAll, 0)}</p>
-            </div>
-            <div class="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
-              <p class="text-[10px] text-emerald-700 dark:text-emerald-400">Paid / Recv</p>
-              <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5">${formatINR(emi.totalReceivedAll, 0)}</p>
-            </div>
-            <div class="p-2 rounded-xl ${emi.runningBalance < 0 ? 'bg-rose-50/70 dark:bg-rose-950/30' : 'bg-blue-50/70 dark:bg-blue-950/30'}">
-              <p class="text-[10px] text-slate-500">Running Bal</p>
-              <p class="text-xs font-extrabold ${emi.runningBalance < 0 ? 'text-rose-600' : 'text-emerald-600'} mt-0.5">${formatINR(emi.runningBalance)}</p>
-            </div>
-          </div>
-
-          <div class="pt-1 space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="font-bold text-slate-600 dark:text-slate-300">${tenurePct}% Paid • ${emi.settledCount} of ${emi.computedRows.length} Months</span>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${allMonthsOver ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'}">
-                ${allMonthsOver ? 'All Completed' : `${emi.pendingCount} Installment${emi.pendingCount === 1 ? '' : 's'} Left${nextPendingRow ? ' (' + nextPendingRow.month + ')' : ''}`}
-              </span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div style="width:${tenurePct}%" class="h-full ${allMonthsOver ? 'bg-[#059669]' : pal.primaryBg} rounded-full transition-all duration-300"></div>
-            </div>
-          </div>
-
-          ${allMonthsOver ? `
-            <div class="p-3.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2">
-              <div>
-                <p class="text-xs font-extrabold text-emerald-900 dark:text-emerald-200">All ${emi.computedRows.length} Monthly Dues Merged</p>
-                <p class="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">${firstMonthLabel} – ${lastMonthLabel} • Total Paid ${formatINR(emi.totalReceivedAll)}</p>
-              </div>
-              <button onclick="haptic(); showMergedEmiBreakdown['${tracker.id}'] = !showMergedEmiBreakdown['${tracker.id}']; renderCurrentTab()" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300 shrink-0">
-                ${isBreakdownOpen ? 'Hide Rows' : 'View Rows'}
-              </button>
+          ${appData.emiTrackers.length > 1 ? `
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              ${appData.emiTrackers.map(t => `
+                <button type="button" onclick="haptic(); selectedEmiTrackerId='${t.id}'; renderCurrentTab()" class="px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 ${t.id === tracker.id ? pal.deepBg + ' text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">
+                  ${t.title} ${t.settled ? '✓' : ''}
+                </button>
+              `).join('')}
             </div>
           ` : ''}
+
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70">
+              <p class="text-[10px] text-slate-500 font-semibold">Total Billed</p>
+              <p class="text-xs font-extrabold mt-0.5">${formatINR(emi.totalDeductedAll, 0)}</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+              <p class="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold">Paid / Recv</p>
+              <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 mt-0.5">${formatINR(emi.totalReceivedAll, 0)}</p>
+            </div>
+            <div class="p-2.5 rounded-xl ${emi.carryForwardDue > 0 ? 'bg-rose-50/70 dark:bg-rose-950/30' : 'bg-blue-50/70 dark:bg-blue-950/30'}">
+              <p class="text-[10px] ${emi.carryForwardDue > 0 ? 'text-rose-600' : 'text-blue-700 dark:text-blue-400'} font-semibold">Pending Due</p>
+              <p class="text-xs font-extrabold mt-0.5">${formatINR(emi.carryForwardDue, 0)}</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <span class="text-[11px] text-slate-500">Settled: <strong>${emi.settledCount}/${emi.computedRows.length}</strong> • Net Diff: <strong class="${emi.runningBalance >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${formatINR(emi.runningBalance)}</strong></span>
+            <button type="button" onclick="haptic(); toggleTrackerSettled('${tracker.id}')" class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${isAllSettled ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'}">
+              ${isAllSettled ? '↺ Reopen All' : '✓ Settle All'}
+            </button>
+          </div>
         </section>
 
-        ${(!allMonthsOver || isBreakdownOpen) ? `
+        ${isAllSettled && !showBreakdown ? `
+          <section class="bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 text-center space-y-2">
+            <p class="text-sm font-extrabold text-emerald-800 dark:text-emerald-300">🎉 ${tracker.title} Fully Settled!</p>
+            <p class="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">All ${emi.computedRows.length} installments (${formatINR(emi.totalReceivedAll)}) have been settled & synced to Spends.</p>
+            <button type="button" onclick="haptic(); showMergedEmiBreakdown['${tracker.id}']=true; renderCurrentTab()" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">View Installment Breakdown</button>
+          </section>
+        ` : `
           <section class="space-y-2">
-            ${orderedEmiRows.map(row => {
-              const isFocusMonth = primaryFocusRow && row.id === primaryFocusRow.id;
-              const isExpanded = isFocusMonth
-                ? (expandedEmiRowIds[row.id] !== false)
-                : Boolean(expandedEmiRowIds[row.id] || expandedSettledEmiIds[row.id]);
+            <div class="flex items-center justify-between px-0.5">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Installment Schedule</h3>
+              <span class="text-[10px] font-semibold text-slate-400">${isAllSettled ? `<button type="button" onclick="haptic(); delete showMergedEmiBreakdown['${tracker.id}']; renderCurrentTab()" class="text-[11px] font-bold ${pal.textAccent}">Minimize</button>` : 'Current open • Future merged'}</span>
+            </div>
+            ${(() => {
+              const firstPendingIdx = emi.computedRows.findIndex(r => !r.settled);
+              const activeIdx = firstPendingIdx >= 0 ? firstPendingIdx : Math.max(0, emi.computedRows.length - 1);
+              const pastAndCurrentRows = emi.computedRows.slice(0, activeIdx + 1);
+              const futureRows = emi.computedRows.slice(activeIdx + 1);
+              const futureTotalAmt = futureRows.reduce((s, r) => s + (Number(r.deducted) || 0), 0);
+              const showAllFutureEmi = Boolean(showMergedEmiBreakdown[tracker.id + '_future']);
 
-              if (!isExpanded) {
-                return `
-                  <div onclick="haptic(); expandedEmiRowIds['${row.id}']=true; renderCurrentTab()" class="cursor-pointer bg-white/85 dark:bg-slate-900/85 rounded-xl px-3.5 py-2.5 border border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between text-xs">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="w-5 h-5 rounded-full ${row.settled ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'} font-extrabold text-[10px] flex items-center justify-center shrink-0">
-                        ${row.settled ? '✓' : '•'}
-                      </span>
-                      <span class="font-bold truncate">${row.month}</span>
-                      <span class="text-[11px] text-slate-400 shrink-0">${row.settled ? formatINR(row.received, 0) : formatINR(row.effectiveDue, 0)}</span>
+              const renderSingleEmiRow = (r, idx) => {
+                const isCurrentRow = idx === activeIdx && !r.settled;
+                const isExpanded = isCurrentRow || Boolean(expandedSettledEmiIds[r.id]);
+
+                if (!isExpanded) {
+                  return `
+                    <div onclick="haptic(); expandedSettledEmiIds['${r.id}']=true; renderCurrentTab()" class="cursor-pointer bg-white dark:bg-slate-900 rounded-2xl px-3 py-2.5 border border-[#E2E8F0] dark:border-slate-800 shadow-xs flex items-center justify-between gap-2 transition">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-6 h-6 rounded-lg ${r.settled ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'} text-[10px] font-extrabold flex items-center justify-center shrink-0">#${idx + 1}</span>
+                        <div class="min-w-0">
+                          <p class="text-xs font-extrabold truncate">${r.month} <span class="text-[10px] font-normal text-slate-400">• ${r.payDate}</span></p>
+                          <p class="text-[10px] text-slate-500 truncate">${formatINR(r.settled ? r.received : r.effectiveDue)}</p>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-bold ${r.settled ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+                          ${r.settled ? '✓ Paid' : 'Upcoming'}
+                        </span>
+                        <span class="text-slate-400 text-[11px] font-bold px-1">▾</span>
+                      </div>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${row.settled ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
-                        ${row.settled ? 'Past • Paid' : 'Upcoming'}
-                      </span>
-                      <span class="text-[11px] font-bold ${pal.textAccent}">Expand</span>
+                  `;
+                }
+
+                return `
+                  <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border ${isCurrentRow ? 'border-blue-400/70 dark:border-blue-700 shadow-soft' : (r.settled ? 'border-[#E2E8F0] dark:border-slate-800' : 'border-amber-300 dark:border-amber-800')} shadow-xs space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                          <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-slate-100 dark:bg-slate-800">#${idx + 1}</span>
+                          <h4 class="text-xs font-extrabold">${r.month}</h4>
+                          ${isCurrentRow ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${pal.primaryBg} text-white">Current</span>` : ''}
+                          <span class="text-[10px] text-slate-400">• ${r.payDate}</span>
+                        </div>
+                        ${r.prevCarryForward > 0 && !r.settled ? `<p class="text-[10px] font-bold text-amber-600 mt-0.5">↪ Includes ${formatINR(r.prevCarryForward)} carried forward</p>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="text-xs font-extrabold">${formatINR(r.settled ? r.received : r.effectiveDue)}</span>
+                        <button type="button" onclick="haptic(); openEditEmiModal('${r.id}')" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold">✎</button>
+                        <button type="button" onclick="haptic(); quickSettleEmiRow('${r.id}')" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${r.settled ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : pal.primaryBg + ' text-white'}">
+                          ${r.settled ? '✓ Paid' : 'Settle'}
+                        </button>
+                        ${!isCurrentRow ? `
+                          <button type="button" onclick="haptic(); delete expandedSettledEmiIds['${r.id}']; renderCurrentTab()" title="Minimize" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 text-[10px] font-extrabold">▴</button>
+                        ` : ''}
+                      </div>
+                    </div>
+                    <div class="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
+                      <span>Principal: <strong>${formatINR(r.principal, 0)}</strong> • Tax: <strong>${formatINR(r.tax, 0)}</strong> • GST: <strong>${formatINR(r.gst)}</strong></span>
+                      <span>Recv: <strong>${formatINR(r.received, 0)}</strong></span>
                     </div>
                   </div>
                 `;
-              }
+              };
 
-              return `
-                <div class="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border ${isFocusMonth ? 'border-blue-400 dark:border-blue-700 ring-2 ring-blue-500/15' : (row.settled ? 'border-emerald-200 dark:border-emerald-900/60' : 'border-amber-300 dark:border-amber-800')} shadow-xs space-y-2.5">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <div class="flex items-center gap-1.5">
-                        <h4 class="text-xs font-extrabold">${row.month}</h4>
-                        ${isFocusMonth ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${pal.primaryBg} text-white">Current Due</span>` : ''}
-                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${row.settled ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${row.settled ? 'Settled' : 'Pending'}</span>
+              const mergedFutureEmiBox = futureRows.length > 0 ? `
+                <div class="rounded-2xl p-3.5 bg-slate-50 dark:bg-slate-900/90 border border-dashed border-slate-300 dark:border-slate-700 space-y-2.5">
+                  <div onclick="haptic(); showMergedEmiBreakdown['${tracker.id}_future'] = !showMergedEmiBreakdown['${tracker.id}_future']; renderCurrentTab()" class="cursor-pointer flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="px-2 h-7 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                        #${activeIdx + 2}–#${emi.computedRows.length}
+                      </span>
+                      <div class="min-w-0">
+                        <p class="text-xs font-extrabold truncate">${futureRows.length} Future EMI${futureRows.length === 1 ? '' : 's'} Merged (${futureRows[0].month} – ${futureRows[futureRows.length - 1].month})</p>
+                        <p class="text-[10px] text-slate-500">Combined Future Payable: <strong>${formatINR(futureTotalAmt, 0)}</strong></p>
                       </div>
-                      <p class="text-[10px] text-slate-500 mt-0.5">Principal ₹${row.principal} • Tax ₹${row.tax} • GST ₹${row.gst}</p>
-                      ${!row.settled && row.prevCarryForward > 0 ? `<p class="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-0.5">↪ Includes ${formatINR(row.prevCarryForward)} carried forward</p>` : ''}
                     </div>
-                    <div class="text-right">
-                      <p class="text-xs font-extrabold">Due ${formatINR(row.settled ? row.deducted : row.effectiveDue)}</p>
-                      <p class="text-[10px] ${row.runningBalance < 0 ? 'text-rose-600' : 'text-emerald-600'} font-bold">Bal ${formatINR(row.runningBalance)}</p>
-                    </div>
-                  </div>
-
-                  <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div class="flex items-center gap-1.5">
-                      <button onclick="haptic(); openEditEmiModal('${row.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Edit</button>
-                      <button onclick="haptic(); expandedEmiRowIds['${row.id}']=false; delete expandedSettledEmiIds['${row.id}']; renderCurrentTab()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Minimize</button>
-                    </div>
-                    <button onclick="haptic(); quickSettleEmiRow('${row.id}')" class="px-3 py-1.5 rounded-xl text-[11px] font-bold ${row.settled ? 'bg-emerald-50 text-emerald-700' : 'bg-[#059669] text-white'}">
-                      ${row.settled ? '✓ Paid & Synced' : (row.prevCarryForward > 0 ? '✓ Pay Total & Settle' : '✓ Mark Paid & Settle')}
+                    <button type="button" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 shrink-0">
+                      ${showAllFutureEmi ? 'Merge ▴' : 'Expand ▾'}
                     </button>
                   </div>
+                  ${showAllFutureEmi ? `
+                    <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                      ${futureRows.map((fr, fIdx) => renderSingleEmiRow(fr, activeIdx + 1 + fIdx)).join('')}
+                    </div>
+                  ` : ''}
                 </div>
-              `;
-            }).join('')}
+              ` : '';
+
+              return pastAndCurrentRows.map((r, idx) => renderSingleEmiRow(r, idx)).join('') + mergedFutureEmiBox;
+            })()}
           </section>
-        ` : ''}
+        `}
       `;
     }
 
     function renderToolsTab() {
-      const pal = getActiveThemePalette();
       const dev = getDeviceDateInfo();
       const monthKey = `${dev.year}-${dev.monthIdx}`;
-      const notes = (appData.notes || []).filter(n =>
-        !noteSearchQuery ||
-        n.title.toLowerCase().includes(noteSearchQuery.toLowerCase()) ||
-        n.body.toLowerCase().includes(noteSearchQuery.toLowerCase())
-      );
+      const pal = getActiveThemePalette();
+      const goals = appData.savingsGoals || [];
+      const notes = (appData.notes || []).filter(n => {
+        if (!noteSearchQuery) return true;
+        const q = noteSearchQuery.toLowerCase();
+        return (n.title || '').toLowerCase().includes(q) ||
+          (n.body || '').toLowerCase().includes(q) ||
+          (n.category || '').toLowerCase().includes(q);
+      });
 
       return `
-        <!-- Bank & Cash Wallets + Savings Goals -->
+        <!-- Bank Wallets, Given/Borrowed & Savings Goals -->
         <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-[#E2E8F0] dark:border-slate-800 shadow-xs space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
               <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">Bank Wallets & Savings Goals</h3>
               <p class="text-[11px] text-slate-500 mt-0.5">Liquid: <strong>${formatINR(getTotalLiquidBalance(), 0)}</strong> • Given: <strong>${formatINR(getPendingIouTotal(), 0)}</strong> • Borrowed: <strong>${formatINR(getPendingBorrowedTotal(), 0)}</strong></p>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button onclick="haptic(); openAccountsModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold whitespace-nowrap">🏦 Wallets</button>
-              <button onclick="haptic(); openIouModal()" class="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-bold whitespace-nowrap">🤝 Given / Borrowed</button>
+              <button type="button" onclick="haptic(); openAccountsModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">🏦 Wallets</button>
+              <button type="button" onclick="haptic(); openIouModal()" class="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-bold">🤝 Given / Borrowed</button>
             </div>
           </div>
 
-          <div class="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Savings & Emergency Goals</span>
-              <button onclick="haptic(); openAddGoalModal()" class="text-[11px] font-bold ${pal.textAccent}">+ Goal</button>
+              <button type="button" onclick="haptic(); openAddGoalModal()" class="text-[11px] font-extrabold ${pal.textAccent}">+ Goal</button>
             </div>
-            ${(appData.savingsGoals || []).map(g => {
+            ${goals.length === 0 ? `<p class="text-[11px] text-slate-400">No savings goals added yet. Tap <strong>+ Goal</strong> to create one.</p>` : goals.map(g => {
               const pct = g.target > 0 ? Math.min(100, Math.round(((Number(g.saved) || 0) / Number(g.target)) * 100)) : 0;
               return `
-                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-1.5 text-xs">
-                  <div class="flex items-center justify-between">
-                    <span class="font-extrabold">🎯 ${g.title}</span>
-                    <div class="flex items-center gap-1.5">
-                      <span class="font-bold">${formatCompactINR(g.saved)} / ${formatCompactINR(g.target)} (${pct}%)</span>
-                      <button onclick="haptic(); topUpSavingsGoal('${g.id}')" class="px-2 py-0.5 rounded-lg ${pal.primaryBg} text-white text-[10px] font-bold">+ Add</button>
+                <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="font-extrabold truncate">${g.title} <span class="text-[10px] text-slate-400">(${pct}%)</span></span>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" onclick="haptic(); topUpSavingsGoal('${g.id}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">+ Add</button>
+                      <button type="button" onclick="haptic(); openEditGoalModal('${g.id}')" title="Edit Goal" class="px-1.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold">✎</button>
+                      <button type="button" onclick="haptic(); deleteSavingsGoal('${g.id}')" title="Delete Goal" class="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-rose-600 text-[10px] font-bold">✕</button>
                     </div>
                   </div>
                   <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                     <div style="width:${pct}%" class="h-full bg-emerald-500 rounded-full"></div>
                   </div>
+                  <p class="text-[10px] text-slate-500">${formatINR(g.saved, 0)} saved of ${formatINR(g.target, 0)} target</p>
                 </div>
               `;
             }).join('')}
@@ -2801,22 +2919,26 @@
               <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">Recurring Monthly Bills (${dev.monthShort})</h3>
               <p class="text-[11px] text-slate-500 mt-0.5">1-tap settle & auto-sync to Spends</p>
             </div>
-            <button onclick="haptic(); openAddRecurringBillModal()" class="px-3 py-1.5 rounded-xl ${pal.primaryBg} text-white text-xs font-bold whitespace-nowrap shrink-0">+ Bill</button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="haptic(); openDueCalendarModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">📅 Cal</button>
+              <button onclick="haptic(); openAddRecurringBillModal()" class="px-3 py-1.5 rounded-xl ${pal.primaryBg} text-white text-xs font-bold whitespace-nowrap">+ Bill</button>
+            </div>
           </div>
           <div class="space-y-2">
             ${(appData.recurringBills || []).length === 0 ? `<p class="text-[11px] text-slate-400">No recurring bills added yet.</p>` : (appData.recurringBills || []).map(rb => {
               const isPaid = Boolean((rb.paidMonths || {})[monthKey]);
               return `
                 <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <p class="font-extrabold">${rb.title} <span class="text-[10px] font-normal text-slate-400">• Due ${formatOrdinalDay(rb.dueDay || 10)}</span></p>
+                  <div class="min-w-0">
+                    <p class="font-extrabold truncate">${rb.title} <span class="text-[10px] font-normal text-slate-400">• Due ${formatOrdinalDay(rb.dueDay || 10)}</span></p>
                     <p class="text-[10px] text-slate-500">${rb.category} • ${formatINR(rb.amount, 0)} (${rb.mode || 'UPI'})</p>
                   </div>
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-1.5 shrink-0">
                     <button onclick="haptic(); toggleRecurringBillPaid('${rb.id}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${isPaid ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : pal.primaryBg + ' text-white'}">
                       ${isPaid ? '✓ Paid' : 'Pay Now'}
                     </button>
-                    <button onclick="haptic(); deleteRecurringBill('${rb.id}')" class="p-1.5 text-slate-400 hover:text-rose-500">✕</button>
+                    <button onclick="haptic(); openEditRecurringBillModal('${rb.id}')" title="Edit Bill" class="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold">✎</button>
+                    <button onclick="haptic(); deleteRecurringBill('${rb.id}')" title="Delete Bill" class="p-1.5 text-slate-400 hover:text-rose-500">✕</button>
                   </div>
                 </div>
               `;
@@ -2824,12 +2946,32 @@
           </div>
         </section>
 
+        <!-- Smart Financial Tools Strip (Bill Split & Net Worth Forecaster) -->
+        <section class="grid grid-cols-2 gap-2.5">
+          <button onclick="haptic(); openBillSplitModal()" class="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 shadow-xs text-left active:scale-[0.98] transition">
+            <div class="flex items-center justify-between">
+              <span class="text-base">🧾</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${pal.softBg} ${pal.textAccent}">Split</span>
+            </div>
+            <p class="text-xs font-extrabold mt-1.5">Bill Split Calc</p>
+            <p class="text-[10px] text-slate-500 mt-0.5">Split & push to Given/Borrowed</p>
+          </button>
+          <button onclick="haptic(); openNetWorthModal()" class="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 shadow-xs text-left active:scale-[0.98] transition">
+            <div class="flex items-center justify-between">
+              <span class="text-base">📈</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Forecast</span>
+            </div>
+            <p class="text-xs font-extrabold mt-1.5">Net Worth & Debt</p>
+            <p class="text-[10px] text-slate-500 mt-0.5">Assets vs. Liabilities & Payoff</p>
+          </button>
+        </section>
+
         <!-- App Lock & Security Card -->
         <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-[#E2E8F0] dark:border-slate-800 shadow-xs space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">App Lock • PIN & Fingerprint</h3>
-              <p class="text-[11px] text-slate-500 mt-0.5">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200 leading-snug">App Lock • PIN & Fingerprint</h3>
+              <p class="text-[11px] text-slate-500 mt-1 leading-snug">
                 ${appData.security && appData.security.enabled
                   ? `PIN Active${appData.security.biometricEnabled ? ' • 👆 Fingerprint Active' : ''}`
                   : 'Disabled • Set a 4-digit PIN first'}
@@ -2839,7 +2981,7 @@
               ${appData.security && appData.security.enabled ? `
                 <button onclick="haptic(); confirmDisablePin()" class="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950 text-rose-600 text-xs font-bold">Disable</button>
               ` : ''}
-              <button onclick="haptic(); openPinSetupModal()" class="px-3 py-1.5 rounded-xl ${pal.primaryBg} text-white text-xs font-bold">
+              <button onclick="haptic(); openPinSetupModal()" class="px-3 py-1.5 rounded-xl ${pal.primaryBg} text-white text-xs font-bold whitespace-nowrap">
                 ${appData.security && appData.security.enabled ? 'Change PIN' : 'Set PIN'}
               </button>
             </div>
@@ -4138,46 +4280,371 @@
       renderCurrentTab();
     }
 
-    function openChitCalculatorModal() {
-      const m = getChitMetrics();
+    function openEditRecurringBillModal(rbId) {
+      const rb = (appData.recurringBills || []).find(x => x.id === rbId);
+      if (!rb) return;
       const pal = getActiveThemePalette();
-      const wonRows = appData.chitSchedule.filter(r => r.wonByMe);
-      const hasWon = wonRows.length > 0;
-      const getMyBid = r => {
-        const bids = r.bids || [];
-        return bids.find(b => b.isSelf || /you|self/i.test(b.winner || '')) || bids[0] || { payout: 0, bidAmount: 0 };
-      };
-      const actualBid = hasWon
-        ? wonRows.reduce((s, r) => s + (Number(getMyBid(r).bidAmount) || 0), 0)
-        : 250000;
-      const actualPayout = hasWon
-        ? wonRows.reduce((s, r) => s + (Number(getMyBid(r).payout) || 0), 0)
-        : 0;
-      const wonLabels = wonRows.map(r => `M${r.monthNo} (${r.month})`).join(', ');
+      openModal(`
+        <h3 class="text-base font-extrabold mb-3">✎ Edit Recurring Monthly Bill</h3>
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500">Bill Name</label>
+            <input id="edit-rb-title" type="text" value="${rb.title.replace(/"/g, '&quot;')}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Category</label>
+              <select id="edit-rb-cat" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+                ${appData.expenseCategories.map(c => `<option value="${c.name}" ${c.name === rb.category ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Amount (₹)</label>
+              <input id="edit-rb-amt" type="number" value="${rb.amount}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Due Day (1–31)</label>
+              <input id="edit-rb-day" type="number" min="1" max="31" value="${rb.dueDay || 10}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Payment Mode</label>
+              <select id="edit-rb-mode" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+                <option value="UPI" ${rb.mode === 'UPI' ? 'selected' : ''}>UPI</option>
+                <option value="Card" ${rb.mode === 'Card' ? 'selected' : ''}>Card</option>
+                <option value="Cash" ${rb.mode === 'Cash' ? 'selected' : ''}>Cash</option>
+              </select>
+            </div>
+          </div>
+          <button onclick="saveEditedRecurringBill('${rb.id}')" class="w-full py-3 rounded-xl ${pal.primaryBg} text-white font-extrabold">Save Changes</button>
+        </div>
+      `);
+    }
+
+    function saveEditedRecurringBill(rbId) {
+      const rb = (appData.recurringBills || []).find(x => x.id === rbId);
+      if (!rb) return;
+      const title = (document.getElementById('edit-rb-title')?.value || '').trim();
+      const category = document.getElementById('edit-rb-cat')?.value || rb.category;
+      const amount = Number(document.getElementById('edit-rb-amt')?.value) || 0;
+      const dueDay = Math.max(1, Math.min(31, Number(document.getElementById('edit-rb-day')?.value) || 10));
+      const mode = document.getElementById('edit-rb-mode')?.value || 'UPI';
+      if (!title || amount <= 0) { showToast('Enter valid bill name & amount', true); return; }
+
+      rb.title = title;
+      rb.category = category;
+      rb.amount = amount;
+      rb.dueDay = dueDay;
+      rb.mode = mode;
+
+      const dev = getDeviceDateInfo();
+      const monthKey = `${dev.year}-${dev.monthIdx}`;
+      if ((rb.paidMonths || {})[monthKey]) {
+        syncLinkedPaymentExpense({
+          refKey: `rb_${rb.id}_${monthKey}`,
+          active: true,
+          category: rb.category,
+          amount: rb.amount,
+          mode: rb.mode,
+          note: `${rb.title} (${dev.monthShort} Recurring)`
+        });
+      }
+
+      saveData(`Updated ${rb.title}!`);
+      closeModal();
+      renderCurrentTab();
+    }
+
+    function openDueCalendarModal() {
+      const dev = getDeviceDateInfo();
+      const pal = getActiveThemePalette();
+      const today = new Date(dev.now.getFullYear(), dev.now.getMonth(), dev.now.getDate());
+      const monthKey = `${dev.year}-${dev.monthIdx}`;
+      const scheduleItems = [];
+
+      // 1. Recurring Bills
+      (appData.recurringBills || []).forEach(rb => {
+        const dueDay = Math.max(1, Math.min(28, Number(rb.dueDay) || 10));
+        const isPaid = Boolean((rb.paidMonths || {})[monthKey]);
+        const target = new Date(today.getFullYear(), today.getMonth(), dueDay);
+        const daysDiff = Math.round((target - today) / (1000 * 60 * 60 * 24));
+        scheduleItems.push({
+          day: dueDay,
+          title: rb.title,
+          type: 'Recurring Bill',
+          amount: Number(rb.amount) || 0,
+          paid: isPaid,
+          daysDiff,
+          tab: 'tools'
+        });
+      });
+
+      // 2. Chit Fund Current Month
+      const currentChitNo = getCurrentDeviceChitMonthNo();
+      const chitRow = appData.chitSchedule.find(r => r.monthNo === currentChitNo);
+      if (chitRow) {
+        const target = new Date(today.getFullYear(), today.getMonth(), 12);
+        const daysDiff = Math.round((target - today) / (1000 * 60 * 60 * 24));
+        scheduleItems.push({
+          day: 12,
+          title: `Chit Fund M${currentChitNo} (${chitRow.month})`,
+          type: 'Chit Fund',
+          amount: Number(chitRow.yourContribution) || 30000,
+          paid: Boolean(chitRow.completed),
+          daysDiff,
+          tab: 'chit'
+        });
+      }
+
+      // 3. Credit Card Bills for Current Month
+      appData.cards2026.forEach(c => {
+        const cf = getCardCarryForwardInfo(c, dev.year, dev.monthIdx);
+        const rawBill = Number((c.duesByYear[dev.year] || [])[dev.monthIdx]) || 0;
+        if (cf.effectiveTotalDue > 0 || rawBill > 0) {
+          const effIso = getEffectiveCardPaymentDateIso(c, dev.year, dev.monthIdx);
+          const dayNum = parseDayNumberFromText(effIso) || 5;
+          const target = new Date(today.getFullYear(), today.getMonth(), dayNum);
+          const daysDiff = Math.round((target - today) / (1000 * 60 * 60 * 24));
+          scheduleItems.push({
+            day: dayNum,
+            title: `${c.name} (••${c.last4})`,
+            type: 'Credit Card',
+            amount: cf.effectiveTotalDue > 0 ? cf.effectiveTotalDue : rawBill,
+            paid: cf.effectiveTotalDue === 0 && rawBill > 0,
+            daysDiff,
+            tab: 'cards'
+          });
+        }
+      });
+
+      scheduleItems.sort((a, b) => a.day - b.day);
+      const totalUnpaidScheduled = scheduleItems.filter(i => !i.paid).reduce((s, i) => s + i.amount, 0);
 
       openModal(`
         <div class="flex items-center justify-between mb-1">
-          <h3 class="text-base font-extrabold">🧮 Chit Dividend & Return Calculator</h3>
-          ${hasWon ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-800">🏆 Auto-Synced</span>` : ''}
+          <h3 class="text-base font-extrabold">📅 Smart Due-Date Calendar</h3>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${pal.softBg} ${pal.textAccent}">${dev.monthShort} ${dev.year}</span>
         </div>
-        <p class="text-[11px] text-slate-500 mb-3">
-          ${hasWon ? `Synced with your win in ${wonLabels}` : '30 Members • ₹9,00,000 Pool • 24 Months'}
-        </p>
-        <div class="space-y-3 text-xs">
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="text-[10px] font-bold text-slate-500">${hasWon ? 'Your Won Bid Discount (₹)' : 'Target Bid Discount (₹)'}</label>
-              <input id="ccalc-bid" type="number" value="${actualBid}" oninput="recalcChitReturn()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+        <p class="text-[11px] text-slate-500 mb-3">Unpaid Scheduled Total: <strong>${formatINR(totalUnpaidScheduled, 0)}</strong> • Tap any item to open</p>
+
+        <div class="space-y-2 max-h-80 overflow-y-auto text-xs">
+          ${scheduleItems.length === 0 ? `<p class="text-center text-slate-400 py-6">No scheduled bills or dues found for ${dev.monthShort}</p>` : scheduleItems.map(item => `
+            <div onclick="closeModal(); switchTab('${item.tab}')" class="cursor-pointer p-3 rounded-2xl border ${item.paid ? 'bg-slate-50/80 dark:bg-slate-800/40 border-slate-200/60 dark:border-slate-800 opacity-75' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-xs'} flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-xl ${item.paid ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700' : pal.softBg + ' ' + pal.textAccent} flex flex-col items-center justify-center shrink-0">
+                  <span class="text-[9px] font-bold uppercase">${dev.monthShort}</span>
+                  <span class="text-xs font-extrabold leading-none">${item.day}</span>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-extrabold truncate">${item.title}</p>
+                  <p class="text-[10px] text-slate-500">${item.type} • ${item.paid ? 'Paid' : (item.daysDiff < 0 ? Math.abs(item.daysDiff) + 'd overdue' : item.daysDiff === 0 ? 'Due Today' : 'In ' + item.daysDiff + ' days')}</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="font-extrabold">${formatINR(item.amount, 0)}</p>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${item.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${item.paid ? '✓ Paid' : 'Pending'}</span>
+              </div>
             </div>
-            <div>
-              <label class="text-[10px] font-bold text-slate-500">Total 24-Mo Contribution (₹)</label>
-              <input id="ccalc-paid" type="number" value="${m.totalTargetPayable}" oninput="recalcChitReturn()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
-            </div>
-          </div>
-          <div id="ccalc-result" data-won-payout="${actualPayout}" data-has-won="${hasWon ? '1' : '0'}" class="p-3.5 rounded-2xl ${pal.softBg} space-y-1.5"></div>
+          `).join('')}
         </div>
       `);
-      recalcChitReturn();
+    }
+
+    function openBillSplitModal() {
+      const pal = getActiveThemePalette();
+      openModal(`
+        <h3 class="text-base font-extrabold mb-1">🧾 Bill Split & Shared Expense</h3>
+        <p class="text-[11px] text-slate-500 mb-3">Split a bill equally and add friends' shares straight into Given / Borrowed</p>
+        <div class="space-y-2.5 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Bill Description</label>
+              <input id="bs-title" type="text" placeholder="e.g., Team Dinner, Trip Fuel" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Total Bill Amount (₹)</label>
+              <input id="bs-total" type="number" placeholder="2400" oninput="recalcBillSplitPreview()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+            </div>
+          </div>
+          <div>
+            <label class="text-[10px] font-bold text-slate-500">Friends' Names (Comma Separated)</label>
+            <input id="bs-friends" type="text" placeholder="e.g., Rahul, Karthik, Manoj" oninput="recalcBillSplitPreview()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+          </div>
+          <label class="flex items-center gap-2 font-bold cursor-pointer">
+            <input id="bs-include-me" type="checkbox" checked onchange="recalcBillSplitPreview()" />
+            <span>Include me in the split (Log my share to Spends)</span>
+          </label>
+          <div id="bs-preview" class="p-3 rounded-2xl ${pal.softBg} text-[11px] font-semibold">
+            Enter total amount and friend names to preview per-person split.
+          </div>
+          <button type="button" onclick="applyBillSplitToLedger()" class="w-full py-3 rounded-xl ${pal.primaryBg} text-white font-extrabold">Add Shares to Given / Borrowed</button>
+        </div>
+      `);
+    }
+
+    function recalcBillSplitPreview() {
+      const box = document.getElementById('bs-preview');
+      if (!box) return;
+      const total = Number(document.getElementById('bs-total')?.value) || 0;
+      const friendsRaw = (document.getElementById('bs-friends')?.value || '').trim();
+      const friends = friendsRaw ? friendsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const includeMe = Boolean(document.getElementById('bs-include-me')?.checked);
+      const headCount = friends.length + (includeMe ? 1 : 0);
+
+      if (total <= 0 || friends.length === 0 || headCount <= 0) {
+        box.innerHTML = 'Enter total amount and at least one friend name to calculate split.';
+        return;
+      }
+      const perPerson = Number((total / headCount).toFixed(2));
+      const totalReceivable = Number((perPerson * friends.length).toFixed(2));
+      box.innerHTML = `
+        <div class="flex justify-between"><span>Split Between (${headCount} people):</span><strong>${formatINR(perPerson)} / person</strong></div>
+        <div class="flex justify-between mt-1"><span>Friends' Total (→ Given Money):</span><strong class="text-emerald-700 dark:text-emerald-400">${formatINR(totalReceivable)} (${friends.length} entries)</strong></div>
+        ${includeMe ? `<div class="flex justify-between mt-1"><span>Your Share (→ Spends):</span><strong>${formatINR(perPerson)}</strong></div>` : ''}
+      `;
+    }
+
+    function applyBillSplitToLedger() {
+      const title = (document.getElementById('bs-title')?.value || '').trim() || 'Shared Bill Split';
+      const total = Number(document.getElementById('bs-total')?.value) || 0;
+      const friendsRaw = (document.getElementById('bs-friends')?.value || '').trim();
+      const friends = friendsRaw ? friendsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const includeMe = Boolean(document.getElementById('bs-include-me')?.checked);
+      const headCount = friends.length + (includeMe ? 1 : 0);
+
+      if (total <= 0 || friends.length === 0) {
+        showToast('Enter bill amount and friend names', true);
+        return;
+      }
+
+      const perPerson = Number((total / headCount).toFixed(2));
+      const dev = getDeviceDateInfo();
+
+      friends.forEach((personName, idx) => {
+        appData.iouEntries.unshift({
+          id: `iou_split_${Date.now()}_${idx}`,
+          type: 'given',
+          person: personName,
+          amount: perPerson,
+          originalAmount: perPerson,
+          paidAmount: 0,
+          transactions: [],
+          note: `Split: ${title} (Total ${formatINR(total, 0)})`,
+          date: dev.displayDate,
+          settled: false
+        });
+      });
+
+      if (includeMe) {
+        appData.expenses.unshift({
+          id: 'ex_split_' + Date.now(),
+          year: dev.year,
+          monthIdx: dev.monthIdx,
+          date: dev.isoDate,
+          category: 'Food & Dining',
+          subCategory: 'Restaurant',
+          amount: perPerson,
+          mode: 'UPI',
+          note: `${title} (My 1/${headCount} share)`
+        });
+      }
+
+      saveData(`Split ${formatINR(total, 0)} across ${friends.length} friend(s)!`);
+      closeModal();
+      openIouModal();
+      renderCurrentTab();
+    }
+
+    function openNetWorthModal() {
+      const pal = getActiveThemePalette();
+      const chit = getChitMetrics();
+      const cards = getCardPortfolioMetrics(selectedCardYear);
+      const emi = getEmiMetrics();
+
+      const liquidWallets = getTotalLiquidBalance();
+      const chitEquity = chit.yourTotalPaid;
+      const goalsSaved = (appData.savingsGoals || []).reduce((s, g) => s + (Number(g.saved) || 0), 0);
+      const givenReceivable = getPendingIouTotal();
+      const totalAssets = liquidWallets + chitEquity + goalsSaved + givenReceivable;
+
+      const cardDebt = cards.unpaidAmount;
+      const emiDebt = emi.carryForwardDue;
+      const borrowedDebt = getPendingBorrowedTotal();
+      const totalLiabilities = cardDebt + emiDebt + borrowedDebt;
+
+      const netWorth = totalAssets - totalLiabilities;
+      const defaultExtra = 5000;
+
+      openModal(`
+        <h3 class="text-base font-extrabold mb-1">📈 Net Worth & Debt Payoff Forecaster</h3>
+        <p class="text-[11px] text-slate-500 mb-3">Live Assets vs. Liabilities across all modules</p>
+
+        <div class="space-y-3 text-xs">
+          <div class="p-4 rounded-2xl bg-gradient-to-br ${pal.heroBg} text-white">
+            <p class="text-[10px] uppercase tracking-wider text-white/75">Estimated Net Worth</p>
+            <p class="text-2xl font-extrabold mt-0.5">${netWorth >= 0 ? '' : '-'}${formatINR(Math.abs(netWorth), 0)}</p>
+            <div class="grid grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-white/15">
+              <div>
+                <p class="text-[10px] text-emerald-200">Total Assets</p>
+                <p class="text-sm font-extrabold">${formatINR(totalAssets, 0)}</p>
+              </div>
+              <div>
+                <p class="text-[10px] text-rose-200">Total Liabilities</p>
+                <p class="text-sm font-extrabold">${formatINR(totalLiabilities, 0)}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900 space-y-1">
+              <p class="text-[10px] font-extrabold uppercase text-emerald-700 dark:text-emerald-400">Assets Breakdown</p>
+              <div class="flex justify-between"><span>Wallets:</span><strong>${formatCompactINR(liquidWallets)}</strong></div>
+              <div class="flex justify-between"><span>Chit Paid:</span><strong>${formatCompactINR(chitEquity)}</strong></div>
+              <div class="flex justify-between"><span>Goals:</span><strong>${formatCompactINR(goalsSaved)}</strong></div>
+              <div class="flex justify-between"><span>Given IOU:</span><strong>${formatCompactINR(givenReceivable)}</strong></div>
+            </div>
+            <div class="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-900 space-y-1">
+              <p class="text-[10px] font-extrabold uppercase text-rose-700 dark:text-rose-400">Liabilities Breakdown</p>
+              <div class="flex justify-between"><span>Card Dues:</span><strong>${formatCompactINR(cardDebt)}</strong></div>
+              <div class="flex justify-between"><span>Active EMI:</span><strong>${formatCompactINR(emiDebt)}</strong></div>
+              <div class="flex justify-between"><span>Borrowed:</span><strong>${formatCompactINR(borrowedDebt)}</strong></div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold">⏱️ Debt-Free Payoff Simulator</span>
+              <span class="text-[10px] text-slate-500">Debt: ${formatINR(totalLiabilities, 0)}</span>
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Monthly Payment Toward Debt (₹)</label>
+              <input id="nw-monthly-pay" type="number" value="${Math.max(defaultExtra, Math.round(totalLiabilities / 3) || 5000)}" oninput="recalcDebtPayoffForecast(${totalLiabilities})" class="w-full mt-1 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-extrabold" />
+            </div>
+            <div id="nw-payoff-result" class="text-[11px] font-semibold pt-1"></div>
+          </div>
+        </div>
+      `);
+      recalcDebtPayoffForecast(totalLiabilities);
+    }
+
+    function recalcDebtPayoffForecast(totalDebt) {
+      const box = document.getElementById('nw-payoff-result');
+      if (!box) return;
+      if (totalDebt <= 0) {
+        box.innerHTML = `<span class="text-emerald-600 font-extrabold">🎉 You have ₹0 pending debt across Cards, EMI, and Borrowed Money!</span>`;
+        return;
+      }
+      const monthlyPay = Number(document.getElementById('nw-monthly-pay')?.value) || 0;
+      if (monthlyPay <= 0) {
+        box.innerHTML = `<span class="text-slate-500">Enter a monthly payment amount to estimate your debt-free date.</span>`;
+        return;
+      }
+      const monthsNeeded = Math.ceil(totalDebt / monthlyPay);
+      const targetDate = new Date();
+      targetDate.setMonth(targetDate.getMonth() + monthsNeeded);
+      const targetLabel = targetDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+      box.innerHTML = `At <strong>${formatINR(monthlyPay, 0)}/mo</strong>, you will be 100% debt-free in <strong>${monthsNeeded} month${monthsNeeded === 1 ? '' : 's'}</strong> (by <strong>${targetLabel}</strong>).`;
     }
 
     function recalcChitReturn() {
@@ -4202,139 +4669,339 @@
       `;
     }
 
-    /*************************************************************************
-     * 6C. EXISTING MODALS (EXPENSES, CHIT, CARDS WITH CALENDAR PICKERS, EMI, NOTES)
-     *************************************************************************/
-    function updateExpenseSubCategoryOptions() {
-      const catSelect = document.getElementById('exp-cat');
-      const subSelect = document.getElementById('exp-subcat');
-      if (!catSelect || !subSelect) return;
-      const catObj = appData.expenseCategories.find(c => c.name === catSelect.value);
-      const subs = (catObj && Array.isArray(catObj.subs) && catObj.subs.length > 0) ? catObj.subs : ['General'];
-      subSelect.innerHTML = subs.map(s => `<option value="${s}">${s}</option>`).join('') + `<option value="__custom__">+ Custom Sub-Category...</option>`;
-      toggleCustomSubCategoryInput();
-    }
-
-    function toggleCustomSubCategoryInput() {
-      const subSelect = document.getElementById('exp-subcat');
-      const customWrap = document.getElementById('exp-custom-sub-wrap');
-      if (!subSelect || !customWrap) return;
-      customWrap.classList.toggle('hidden', subSelect.value !== '__custom__');
-    }
-
-    function openAddExpenseModal() {
-      const dev = getDeviceDateInfo();
-      const defaultDate = `${selectedExpenseYear}-${String(selectedExpenseMonthIdx + 1).padStart(2, '0')}-${String(dev.now.getDate()).padStart(2, '0')}`;
-      const firstCat = appData.expenseCategories[0];
-      const initialSubs = (firstCat && Array.isArray(firstCat.subs) && firstCat.subs.length > 0) ? firstCat.subs : ['General'];
+    function openChitCalculatorModal() {
+      const m = getChitMetrics();
+      const pal = getActiveThemePalette();
+      const wonRows = appData.chitSchedule.filter(r => r.wonByMe);
+      const hasWon = wonRows.length > 0;
+      const defaultBid = hasWon
+        ? wonRows.reduce((s, r) => s + (Number((r.bids && r.bids[0] && r.bids[0].bidAmount) || 0)), 0)
+        : 250000;
+      const wonPayout = hasWon
+        ? wonRows.reduce((s, r) => s + (Number((r.bids && r.bids[0] && r.bids[0].payout) || 0)), 0)
+        : 0;
 
       openModal(`
-        <h3 class="text-base font-extrabold mb-3">Add Category & Sub-Category Spend</h3>
+        <h3 class="text-base font-extrabold mb-1">🧮 Chit Fund Net Gain / Cost Calculator</h3>
+        <p class="text-[11px] text-slate-500 mb-3">Pool: ${formatINR(m.chitValue, 0)} • 30 Members • 24 Months</p>
         <div class="space-y-3 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="font-bold text-slate-500">Category</label>
-              <select id="exp-cat" onchange="updateExpenseSubCategoryOptions()" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
-                ${appData.expenseCategories.map(c => `<option value="${c.name}">${c.icon} ${c.name}</option>`).join('')}
-              </select>
+              <label class="text-[10px] font-bold text-slate-500">Your Bid Discount (₹)</label>
+              <input id="ccalc-bid" type="number" value="${defaultBid}" oninput="recalcChitReturn()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
             </div>
             <div>
-              <label class="font-bold text-slate-500">Sub-Category</label>
-              <select id="exp-subcat" onchange="toggleCustomSubCategoryInput()" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
-                ${initialSubs.map(s => `<option value="${s}">${s}</option>`).join('')}
-                <option value="__custom__">+ Custom Sub-Category...</option>
-              </select>
+              <label class="text-[10px] font-bold text-slate-500">Total 24-Mo Outflow (₹)</label>
+              <input id="ccalc-paid" type="number" value="${m.totalTargetPayable}" oninput="recalcChitReturn()" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
             </div>
           </div>
-          <div id="exp-custom-sub-wrap" class="hidden">
-            <label class="font-bold text-slate-500">New Sub-Category Name</label>
-            <input id="exp-custom-sub" type="text" placeholder="e.g., Snacks, Toll, Gym, Broadband" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+          <div id="ccalc-result" data-has-won="${hasWon ? '1' : '0'}" data-won-payout="${wonPayout}" class="p-3.5 rounded-2xl ${pal.softBg} space-y-1.5 text-xs"></div>
+        </div>
+      `);
+      recalcChitReturn();
+    }
+
+    function openChitEditModal(monthNo) {
+      const row = appData.chitSchedule.find(r => r.monthNo === Number(monthNo));
+      if (!row) return;
+      const pal = getActiveThemePalette();
+      const pool = appData.chitSettings.chitValue || 900000;
+      const b1 = (row.bids && row.bids[0]) || { winner: '', bidAmount: 0, payout: 0, date: getDeviceDateInfo().displayDate };
+      const b2 = (row.bids && row.bids[1]) || { winner: '', bidAmount: 0, payout: 0, date: getDeviceDateInfo().displayDate };
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <h3 class="text-base font-extrabold">Chit Month ${row.monthNo} • ${row.month}</h3>
+            <p class="text-[11px] text-slate-500">Pool: ${formatINR(pool, 0)} • Log payment & auction winner(s)</p>
           </div>
+          <span class="px-2 py-1 rounded-full text-[10px] font-extrabold ${row.completed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}">${row.completed ? 'Completed' : 'Pending'}</span>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="font-bold text-slate-500">Amount (₹)</label>
-              <input id="exp-amt" type="number" placeholder="500" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+              <label class="text-[10px] font-bold text-slate-500">Your Contribution (₹)</label>
+              <input id="chit-ed-contrib" type="number" value="${row.yourContribution || 30000}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
             </div>
-            <div>
-              <label class="font-bold text-slate-500">Payment Mode</label>
-              <select id="exp-mode" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
-                <option value="UPI">UPI</option>
-                <option value="Cash">Cash</option>
-                <option value="Card">Card</option>
-              </select>
+            <div class="flex flex-col justify-end gap-1.5 pb-1">
+              <label class="flex items-center gap-2 font-bold cursor-pointer">
+                <input id="chit-ed-done" type="checkbox" ${row.completed ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                <span>Mark Paid & Sync Spends</span>
+              </label>
+              <label class="flex items-center gap-2 font-bold cursor-pointer">
+                <input id="chit-ed-wonme" type="checkbox" ${row.wonByMe ? 'checked' : ''} class="w-4 h-4 accent-amber-500" />
+                <span>🏆 Won by You</span>
+              </label>
             </div>
           </div>
-          <div>
-            <label class="font-bold text-slate-500">Date</label>
-            <input id="exp-date" type="date" value="${defaultDate}" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-2">
+            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">1st Auction Winner</p>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="chit-ed-w1" type="text" value="${(b1.winner || '').replace(/"/g, '&quot;')}" placeholder="Winner Name" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold" />
+              <input id="chit-ed-b1" type="number" value="${b1.bidAmount || ''}" placeholder="Bid Discount (₹)" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-extrabold" />
+            </div>
           </div>
-          <div>
-            <label class="font-bold text-slate-500">Description / Note</label>
-            <input id="exp-note" type="text" placeholder="e.g., Petrol, Recharge, Lunch" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800" />
+
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-2">
+            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">2nd Surplus Pool Auction (Optional)</p>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="chit-ed-w2" type="text" value="${(b2.winner || '').replace(/"/g, '&quot;')}" placeholder="2nd Winner Name" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold" />
+              <input id="chit-ed-b2" type="number" value="${b2.bidAmount || ''}" placeholder="2nd Bid Discount (₹)" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-extrabold" />
+            </div>
           </div>
-          <div>
-            <label class="font-bold text-slate-500">📎 Attach Bill / Receipt Photo (Optional)</label>
-            <input id="exp-receipt-file" type="file" accept="image/*" class="w-full mt-1 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px]" />
-          </div>
-          <button onclick="saveNewExpense()" class="w-full py-3 rounded-xl bg-[#059669] text-white font-extrabold">Save Spend</button>
+
+          <button type="button" onclick="saveChitMonthEdit(${row.monthNo})" class="w-full py-3 rounded-xl ${pal.primaryBg} text-white font-extrabold">Save Month ${row.monthNo}</button>
         </div>
       `);
     }
 
-    async function saveNewExpense() {
-      const category = document.getElementById('exp-cat')?.value || 'Other Expenses';
-      const subSelectVal = document.getElementById('exp-subcat')?.value || 'General';
-      let subCategory = subSelectVal;
-      if (subSelectVal === '__custom__') {
-        const customName = (document.getElementById('exp-custom-sub')?.value || '').trim();
-        subCategory = customName || 'General';
-        const catObj = appData.expenseCategories.find(c => c.name === category);
-        if (catObj && customName && !catObj.subs.includes(customName)) {
-          catObj.subs.push(customName);
-        }
+    function saveChitMonthEdit(monthNo) {
+      const row = appData.chitSchedule.find(r => r.monthNo === Number(monthNo));
+      if (!row) return;
+      const pool = appData.chitSettings.chitValue || 900000;
+      const contrib = Number(document.getElementById('chit-ed-contrib')?.value) || 30000;
+      const completed = Boolean(document.getElementById('chit-ed-done')?.checked);
+      const wonByMe = Boolean(document.getElementById('chit-ed-wonme')?.checked);
+
+      const w1 = (document.getElementById('chit-ed-w1')?.value || '').trim();
+      const b1 = Number(document.getElementById('chit-ed-b1')?.value) || 0;
+      const w2 = (document.getElementById('chit-ed-w2')?.value || '').trim();
+      const b2 = Number(document.getElementById('chit-ed-b2')?.value) || 0;
+
+      row.yourContribution = contrib;
+      row.completed = completed;
+      row.wonByMe = wonByMe;
+
+      const bids = [];
+      if (w1 || b1 > 0 || wonByMe) {
+        const finalW1 = w1 || (wonByMe ? 'You (Self)' : 'Member');
+        bids.push({
+          winner: finalW1,
+          bidAmount: b1,
+          payout: Math.max(0, pool - b1),
+          isSelf: wonByMe && !w2,
+          date: getDeviceDateInfo().displayDate
+        });
       }
-
-      const amount = Number(document.getElementById('exp-amt')?.value) || 0;
-      const mode = document.getElementById('exp-mode')?.value || 'UPI';
-      const dateStr = document.getElementById('exp-date')?.value || getDeviceDateInfo().isoDate;
-      const note = (document.getElementById('exp-note')?.value || '').trim();
-      if (amount <= 0) { showToast('Enter a valid amount', true); return; }
-
-      let receiptImg = '';
-      const fileInp = document.getElementById('exp-receipt-file');
-      if (fileInp && fileInp.files && fileInp.files[0]) {
-        try {
-          receiptImg = await compressImageFileToDataUrl(fileInp.files[0]);
-        } catch (e) {}
+      if (w2 || b2 > 0) {
+        bids.push({
+          winner: w2 || 'Member #2',
+          bidAmount: b2,
+          payout: Math.max(0, pool - b2),
+          isSelf: wonByMe && /you|self/i.test(w2),
+          date: getDeviceDateInfo().displayDate
+        });
       }
+      row.bids = bids;
 
-      const parts = dateStr.split('-');
-      const yr = parts[0] || selectedExpenseYear;
-      const mIdx = parts[1] ? Math.max(0, Math.min(11, Number(parts[1]) - 1)) : selectedExpenseMonthIdx;
-      if (!appData.availableYears.includes(yr)) {
-        appData.availableYears.push(yr);
-        appData.availableYears.sort();
-        ensureMultiYearSchema(appData);
-      }
-
-      appData.expenses.unshift({
-        id: 'ex_' + Date.now(),
-        year: yr,
-        monthIdx: mIdx,
-        date: dateStr,
-        category,
-        subCategory,
-        amount,
-        mode,
-        note,
-        receiptImg
+      syncLinkedPaymentExpense({
+        refKey: `chit_m_${row.monthNo}`,
+        active: completed,
+        category: 'Chit Fund',
+        amount: contrib,
+        mode: 'UPI',
+        note: `Chit Fund Month ${row.monthNo} (${row.month})`
       });
 
-      adjustAccountBalanceForSpend(mode, amount, false);
-      selectedExpenseYear = yr;
-      selectedExpenseMonthIdx = mIdx;
-      saveData(`Saved ${formatINR(amount, 0)} spend!`);
+      saveData(`Chit Month ${row.monthNo} saved!`);
       closeModal();
+      renderCurrentTab();
+    }
+
+    function openEditCardDueModal(cardId) {
+      const c = appData.cards2026.find(x => x.id === cardId);
+      if (!c) return;
+      const pal = getActiveThemePalette();
+      const mName = MONTHS_SHORT[selectedCardMonthIdx];
+      const curBill = Number((c.duesByYear[selectedCardYear] || [])[selectedCardMonthIdx]) || 0;
+      const isPaid = Boolean((c.paidByYear[selectedCardYear] || [])[selectedCardMonthIdx]);
+      const dueIso = getEffectiveCardPaymentDateIso(c, selectedCardYear, selectedCardMonthIdx);
+
+      openModal(`
+        <h3 class="text-base font-extrabold mb-1">${c.name} • ${mName} ${selectedCardYear}</h3>
+        <p class="text-[11px] text-slate-500 mb-3">${c.bank} ••${c.last4} • Limit ${formatINR(c.limit, 0)}</p>
+        <div class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Statement Bill (₹)</label>
+              <input id="ec-bill-amt" type="number" step="0.01" value="${curBill}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Payment Due Date</label>
+              <input id="ec-bill-due" type="date" value="${dueIso}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            </div>
+          </div>
+          <label class="flex items-center gap-2 font-bold cursor-pointer">
+            <input id="ec-bill-paid" type="checkbox" ${isPaid ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+            <span>Mark Paid & Sync to Spends</span>
+          </label>
+          <button type="button" onclick="saveEditedCardDue('${c.id}')" class="w-full py-3 rounded-xl ${pal.primaryBg} text-white font-extrabold">Save Statement</button>
+        </div>
+      `);
+    }
+
+    function saveEditedCardDue(cardId) {
+      const c = appData.cards2026.find(x => x.id === cardId);
+      if (!c) return;
+      const amt = Number(document.getElementById('ec-bill-amt')?.value) || 0;
+      const dueIso = document.getElementById('ec-bill-due')?.value || '';
+      const paid = Boolean(document.getElementById('ec-bill-paid')?.checked);
+
+      c.duesByYear[selectedCardYear][selectedCardMonthIdx] = amt;
+      c.paidByYear[selectedCardYear][selectedCardMonthIdx] = paid;
+      if (dueIso) {
+        if (!c.dueDatesByYear) c.dueDatesByYear = {};
+        if (!Array.isArray(c.dueDatesByYear[selectedCardYear])) c.dueDatesByYear[selectedCardYear] = Array(12).fill('');
+        c.dueDatesByYear[selectedCardYear][selectedCardMonthIdx] = dueIso;
+      }
+
+      syncLinkedPaymentExpense({
+        refKey: `cc_${c.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
+        active: paid && amt > 0,
+        category: 'Credit Card Bill',
+        amount: amt,
+        mode: 'UPI',
+        note: `${c.name} (${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear})`,
+        year: selectedCardYear,
+        monthIdx: selectedCardMonthIdx
+      });
+
+      saveData(`${c.name} statement updated!`);
+      closeModal();
+      renderCurrentTab();
+    }
+
+    function toggleCardMonthPaid(cardId) {
+      const c = appData.cards2026.find(x => x.id === cardId);
+      if (!c) return;
+      const cf = getCardCarryForwardInfo(c, selectedCardYear, selectedCardMonthIdx);
+      const curBill = Number((c.duesByYear[selectedCardYear] || [])[selectedCardMonthIdx]) || 0;
+      const curPaid = Boolean((c.paidByYear[selectedCardYear] || [])[selectedCardMonthIdx]);
+
+      if (cf.effectiveTotalDue > 0) {
+        const settledPrev = settleCardCarryForwardUpTo(c.id, selectedCardYear, selectedCardMonthIdx);
+        if (curBill > 0 && !curPaid) {
+          c.paidByYear[selectedCardYear][selectedCardMonthIdx] = true;
+          syncLinkedPaymentExpense({
+            refKey: `cc_${c.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
+            active: true,
+            category: 'Credit Card Bill',
+            amount: curBill,
+            mode: 'UPI',
+            note: `${c.name} (${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear})`,
+            year: selectedCardYear,
+            monthIdx: selectedCardMonthIdx
+          });
+        }
+        saveData(`${c.name} marked paid${settledPrev > 0 ? ' (incl. carry-forward)' : ''}!`);
+      } else if (curBill > 0 && curPaid) {
+        c.paidByYear[selectedCardYear][selectedCardMonthIdx] = false;
+        syncLinkedPaymentExpense({
+          refKey: `cc_${c.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
+          active: false,
+          category: 'Credit Card Bill',
+          amount: 0
+        });
+        saveData(`${c.name} marked unpaid`);
+      }
+      renderCurrentTab();
+    }
+
+    function openManageCategoriesModal() {
+      const pal = getActiveThemePalette();
+      openModal(`
+        <h3 class="text-base font-extrabold mb-1">Manage Spend Categories</h3>
+        <p class="text-[11px] text-slate-500 mb-3">Add custom spend categories with icons</p>
+        <div class="space-y-3 text-xs">
+          <div class="flex gap-2">
+            <input id="new-cat-icon" type="text" value="🛍️" maxlength="4" class="w-14 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-center text-base font-bold" />
+            <input id="new-cat-name" type="text" placeholder="Category Name (e.g., Gym, Kids)" class="flex-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            <button type="button" onclick="addNewExpenseCategory()" class="px-3.5 rounded-xl ${pal.primaryBg} text-white font-extrabold">+ Add</button>
+          </div>
+          <div class="space-y-1.5 max-h-64 overflow-y-auto">
+            ${appData.expenseCategories.map(c => `
+              <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between">
+                <span class="font-bold">${c.icon} ${c.name}</span>
+                <span class="text-[10px] text-slate-400">${(c.subs || []).length} sub-cats</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    function addNewExpenseCategory() {
+      const icon = (document.getElementById('new-cat-icon')?.value || '💸').trim() || '💸';
+      const name = (document.getElementById('new-cat-name')?.value || '').trim();
+      if (!name) { showToast('Enter category name', true); return; }
+      if (appData.expenseCategories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+        showToast('Category already exists', true);
+        return;
+      }
+      appData.expenseCategories.push({ id: 'cat_' + Date.now(), name, icon, subs: ['General'] });
+      saveData(`Added ${icon} ${name}!`);
+      openManageCategoriesModal();
+      renderCurrentTab();
+    }
+
+    function openQuickSpendPresetsModal() {
+      const pal = getActiveThemePalette();
+      const presets = appData.quickSpendPresets || [];
+      openModal(`
+        <h3 class="text-base font-extrabold mb-1">⚡ Edit 1-Tap Quick Spend Presets</h3>
+        <p class="text-[11px] text-slate-500 mb-3">Customize your frequent 1-tap daily spend buttons</p>
+        <div class="space-y-2.5 text-xs max-h-72 overflow-y-auto">
+          ${presets.map(qp => `
+            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="font-extrabold truncate">${qp.icon || '⚡'} ${qp.label}</p>
+                <p class="text-[10px] text-slate-500">${qp.category} • ${formatINR(qp.amount, 0)} (${qp.mode || 'UPI'})</p>
+              </div>
+              <button type="button" onclick="deleteQuickSpendPreset('${qp.id}')" class="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 font-bold shrink-0">✕</button>
+            </div>
+          `).join('')}
+        </div>
+        <div class="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+          <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">+ Add New Preset</p>
+          <div class="grid grid-cols-4 gap-1.5">
+            <input id="nqp-icon" type="text" value="☕" maxlength="4" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-center font-bold" />
+            <input id="nqp-label" type="text" placeholder="Label" class="col-span-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            <input id="nqp-amt" type="number" placeholder="₹ Amt" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <select id="nqp-cat" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+              ${appData.expenseCategories.map(c => `<option value="${c.name}">${c.icon} ${c.name}</option>`).join('')}
+            </select>
+            <select id="nqp-mode" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+          <button type="button" onclick="addNewQuickSpendPreset()" class="w-full py-2.5 rounded-xl ${pal.primaryBg} text-white font-extrabold">+ Add Quick Preset</button>
+        </div>
+      `);
+    }
+
+    function addNewQuickSpendPreset() {
+      const icon = (document.getElementById('nqp-icon')?.value || '⚡').trim() || '⚡';
+      const label = (document.getElementById('nqp-label')?.value || '').trim();
+      const amount = Number(document.getElementById('nqp-amt')?.value) || 0;
+      const category = document.getElementById('nqp-cat')?.value || 'Other Expenses';
+      const mode = document.getElementById('nqp-mode')?.value || 'UPI';
+      if (!label || amount <= 0) { showToast('Enter preset label & amount', true); return; }
+      appData.quickSpendPresets.push({ id: 'qp_' + Date.now(), icon, label, category, subCategory: label, amount, mode });
+      saveData(`Added ${label} preset!`);
+      openQuickSpendPresetsModal();
+      renderCurrentTab();
+    }
+
+    function deleteQuickSpendPreset(id) {
+      appData.quickSpendPresets = (appData.quickSpendPresets || []).filter(p => p.id !== id);
+      saveData('Preset removed');
+      openQuickSpendPresetsModal();
       renderCurrentTab();
     }
 
@@ -5083,327 +5750,140 @@
       renderCurrentTab();
     }
 
+    function openEditGoalModal(goalId) {
+      const goal = (appData.savingsGoals || []).find(g => g.id === goalId);
+      if (!goal) return;
+      const pal = getActiveThemePalette();
+      openModal(`
+        <h3 class="text-base font-extrabold mb-3">✎ Edit Savings Goal</h3>
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <label class="text-[10px] font-bold text-slate-500">Goal Name</label>
+            <input id="edit-sg-title" type="text" value="${goal.title.replace(/"/g, '&quot;')}" placeholder="Goal Name" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Target Amount (₹)</label>
+              <input id="edit-sg-target" type="number" value="${goal.target}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
+            </div>
+            <div>
+              <label class="text-[10px] font-bold text-slate-500">Saved Amount (₹)</label>
+              <input id="edit-sg-saved" type="number" value="${goal.saved}" class="w-full mt-0.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
+            </div>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="deleteSavingsGoal('${goal.id}'); closeModal()" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 font-bold">Delete</button>
+            <button type="button" onclick="saveEditedSavingsGoal('${goal.id}')" class="flex-1 py-2.5 rounded-xl ${pal.primaryBg} text-white font-extrabold">Save Changes</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function saveEditedSavingsGoal(goalId) {
+      const goal = (appData.savingsGoals || []).find(g => g.id === goalId);
+      if (!goal) return;
+      const title = (document.getElementById('edit-sg-title')?.value || '').trim();
+      const target = Number(document.getElementById('edit-sg-target')?.value) || 0;
+      const saved = Number(document.getElementById('edit-sg-saved')?.value) || 0;
+      if (!title || target <= 0) { showToast('Enter valid goal name & target', true); return; }
+      goal.title = title;
+      goal.target = target;
+      goal.saved = Math.max(0, saved);
+      saveData(`Updated ${goal.title}!`);
+      closeModal();
+      renderCurrentTab();
+    }
+
+    function deleteSavingsGoal(goalId) {
+      appData.savingsGoals = (appData.savingsGoals || []).filter(g => g.id !== goalId);
+      saveData('Savings goal deleted');
+      renderCurrentTab();
+    }
+
     function deleteExpenseEntry(id) {
       appData.expenses = appData.expenses.filter(e => e.id !== id);
       saveData('Spend removed');
       renderCurrentTab();
     }
 
-    function openManageCategoriesModal() {
+    function triggerQuickSpendPreset(presetId) {
+      const qp = (appData.quickSpendPresets || []).find(p => p.id === presetId);
+      if (!qp) return;
       const pal = getActiveThemePalette();
+      const baseAmt = Number(qp.amount) || 0;
+
       openModal(`
-        <h3 class="text-base font-extrabold mb-1">Categories & Sub-Categories</h3>
-        <p class="text-[11px] text-slate-500 mb-3">Create a new category or add sub-categories to existing ones</p>
-
-        <div class="space-y-3 text-xs">
-          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-2">
-            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">1. Add New Category</p>
-            <div class="flex gap-2">
-              <input id="new-cat-icon" type="text" value="🏷️" class="w-11 p-2 rounded-xl bg-white dark:bg-slate-900 text-center border border-slate-200 dark:border-slate-700" />
-              <input id="new-cat-name" type="text" placeholder="Category (e.g., Shopping)" class="flex-1 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold" />
-            </div>
-            <div class="flex gap-2">
-              <input id="new-cat-subs" type="text" placeholder="Sub-categories (comma separated, e.g., Clothes, Gadgets)" class="flex-1 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-              <button onclick="addCustomExpenseCategory()" class="px-3.5 rounded-xl bg-[#059669] text-white font-bold">Add</button>
-            </div>
-          </div>
-
-          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-2">
-            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">2. Add Sub-Category to Existing</p>
-            <div class="flex gap-2">
-              <select id="existing-cat-target" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold max-w-[140px]">
-                ${appData.expenseCategories.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('')}
-              </select>
-              <input id="new-subcat-name" type="text" placeholder="Sub-category name" class="flex-1 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-              <button onclick="addSubCategoryToExisting()" class="px-3 rounded-xl ${pal.primaryBg} text-white font-bold">+ Sub</button>
-            </div>
-          </div>
-
-          <div class="space-y-2 max-h-56 overflow-y-auto pr-0.5">
-            ${appData.expenseCategories.map(c => `
-              <div class="p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                <div class="flex items-center justify-between">
-                  <span class="font-extrabold">${c.icon} ${c.name}</span>
-                  <span class="text-[10px] text-slate-400">${(c.subs || []).length} sub-categories</span>
-                </div>
-                <div class="flex flex-wrap gap-1">
-                  ${(c.subs || []).map(s => `
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
-                      ${s}
-                      <button onclick="removeSubCategory('${c.id}', '${s.replace(/'/g, "\\'")}')" class="text-slate-400 hover:text-rose-500 ml-0.5">×</button>
-                    </span>
-                  `).join('')}
-                </div>
-              </div>
-            `).join('')}
+        <div class="flex items-center gap-2.5 mb-2">
+          <span class="w-10 h-10 rounded-2xl ${pal.softBg} flex items-center justify-center text-xl shrink-0">${qp.icon || '⚡'}</span>
+          <div>
+            <h3 class="text-base font-extrabold">Confirm ${qp.label} Spend</h3>
+            <p class="text-[11px] text-slate-500">${qp.category} • ${qp.subCategory || qp.label}</p>
           </div>
         </div>
-      `);
-    }
 
-    function addCustomExpenseCategory() {
-      const icon = document.getElementById('new-cat-icon').value.trim() || '🏷️';
-      const name = document.getElementById('new-cat-name').value.trim();
-      const subsRaw = document.getElementById('new-cat-subs').value.trim();
-      if (!name) { showToast('Enter category name', true); return; }
-      const subs = subsRaw ? subsRaw.split(',').map(s => s.trim()).filter(Boolean) : ['General'];
-      appData.expenseCategories.push({ id: 'cat_' + Date.now(), name, icon, subs });
-      saveData('Category added!');
-      openManageCategoriesModal();
-    }
-
-    function addSubCategoryToExisting() {
-      const catId = document.getElementById('existing-cat-target').value;
-      const subName = document.getElementById('new-subcat-name').value.trim();
-      if (!subName) { showToast('Enter sub-category name', true); return; }
-      const catObj = appData.expenseCategories.find(c => c.id === catId);
-      if (!catObj) return;
-      if (!Array.isArray(catObj.subs)) catObj.subs = [];
-      if (!catObj.subs.includes(subName)) {
-        catObj.subs.push(subName);
-        saveData(`Added "${subName}" to ${catObj.name}`);
-      }
-      openManageCategoriesModal();
-    }
-
-    function removeSubCategory(catId, subName) {
-      const catObj = appData.expenseCategories.find(c => c.id === catId);
-      if (!catObj || !Array.isArray(catObj.subs)) return;
-      catObj.subs = catObj.subs.filter(s => s !== subName);
-      saveData('Sub-category removed');
-      openManageCategoriesModal();
-    }
-
-    function openChitEditModal(monthNo) {
-      const row = appData.chitSchedule.find(r => r.monthNo === monthNo);
-      if (!row) return;
-      const b1 = (row.bids && row.bids[0]) || { winner: '', bidAmount: 0, payout: 900000, date: getDeviceDateInfo().isoDate };
-      const b2 = (row.bids && row.bids[1]) || { winner: '', bidAmount: 0, payout: 900000, date: getDeviceDateInfo().isoDate };
-      const hasSecond = row.bids && row.bids.length >= 2;
-      const isFinalMonth = row.monthNo === 24;
-      const wonByMe = Boolean(row.wonByMe) || /you|self/i.test(b1.winner || '');
-
-      openModal(`
-        <h3 class="text-base font-extrabold mb-1">Month ${row.monthNo} • ${row.month}</h3>
-        <p class="text-[11px] text-slate-500 mb-3">${isFinalMonth ? 'Final Month 24: Contribution is adjustable' : 'Months 1–23 fixed at ₹30,000 contribution'}</p>
-        <div class="space-y-3 text-xs">
-          <label class="flex items-center justify-between gap-2 p-3 rounded-2xl border-2 cursor-pointer transition ${wonByMe ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'}">
-            <div class="flex items-center gap-2.5">
-              <input id="chit-won-by-me" type="checkbox" ${wonByMe ? 'checked' : ''} onchange="toggleChitWonByMe(this.checked)" class="w-4 h-4 accent-amber-500 rounded" />
-              <div>
-                <p class="font-extrabold text-slate-900 dark:text-white">🏆 I Bid & Won This Chit Month</p>
-                <p class="text-[10px] text-slate-500">Highlights this month & logs your winning payout</p>
-              </div>
-            </div>
-            <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-800">Highlight</span>
-          </label>
-
+        <div class="space-y-3 text-xs mt-3">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="font-bold text-slate-500">Your Contribution (₹)</label>
-              <input id="chit-contrib" type="number" value="${row.yourContribution}" ${isFinalMonth ? '' : 'readonly'} class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold ${isFinalMonth ? '' : 'opacity-70'}" />
+              <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Confirm Amount (₹)</label>
+              <input id="qp-confirm-amt" type="number" step="1" value="${baseAmt}" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-base font-extrabold outline-none" autofocus />
             </div>
             <div>
-              <label class="font-bold text-slate-500">Month Status</label>
-              <select id="chit-status" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
-                <option value="true" ${row.completed ? 'selected' : ''}>Completed & Paid</option>
-                <option value="false" ${!row.completed ? 'selected' : ''}>Upcoming</option>
+              <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Payment Mode</label>
+              <select id="qp-confirm-mode" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold h-[44px]">
+                <option value="UPI" ${(qp.mode || 'UPI') === 'UPI' ? 'selected' : ''}>UPI</option>
+                <option value="Cash" ${qp.mode === 'Cash' ? 'selected' : ''}>Cash</option>
+                <option value="Card" ${qp.mode === 'Card' ? 'selected' : ''}>Card</option>
               </select>
             </div>
           </div>
 
-          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-2">
-            <p class="font-extrabold text-blue-700 dark:text-blue-400">1st Auction Winner</p>
-            <input id="chit-w1" type="text" value="${b1.winner}" placeholder="Winner Name (e.g., You (Self))" class="w-full p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold" />
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="text-[9px] font-bold text-slate-400">Bid Discount (₹)</label>
-                <input id="chit-b1" type="number" value="${b1.bidAmount}" oninput="autoCalcChitPayoutFromBid()" placeholder="Bid Discount (₹)" class="w-full mt-0.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-              </div>
-              <div>
-                <label class="text-[9px] font-bold text-slate-400">Winner Payout (₹)</label>
-                <input id="chit-p1" type="number" value="${b1.payout}" placeholder="Winner Payout (₹)" class="w-full mt-0.5 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold" />
-              </div>
-            </div>
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            ${[50, 100, 200, 500, 1000].map(step => `
+              <button type="button" onclick="haptic(); const inp=document.getElementById('qp-confirm-amt'); inp.value=(Number(inp.value)||0)+${step};" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-extrabold shrink-0">+₹${step}</button>
+            `).join('')}
           </div>
 
-          <label class="flex items-center gap-2 font-bold cursor-pointer">
-            <input id="chit-two-bids" type="checkbox" ${hasSecond ? 'checked' : ''} onchange="document.getElementById('chit-bid2-box').classList.toggle('hidden', !this.checked)" />
-            <span>Include 2nd Surplus Pool Auction Bid</span>
-          </label>
-
-          <div id="chit-bid2-box" class="${hasSecond ? '' : 'hidden'} p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 space-y-2">
-            <p class="font-extrabold text-amber-800 dark:text-amber-300">2nd Auction Winner</p>
-            <input id="chit-w2" type="text" value="${b2.winner}" placeholder="2nd Winner Name" class="w-full p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-            <div class="grid grid-cols-2 gap-2">
-              <input id="chit-b2" type="number" value="${b2.bidAmount}" placeholder="2nd Bid Discount (₹)" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-              <input id="chit-p2" type="number" value="${b2.payout}" placeholder="2nd Payout (₹)" class="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />
-            </div>
+          <div>
+            <label class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Note (Optional)</label>
+            <input id="qp-confirm-note" type="text" value="${qp.label}" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold" />
           </div>
 
-          <button onclick="saveChitMonth(${monthNo})" class="w-full py-3 rounded-xl bg-[#1E3A8A] text-white font-extrabold">Save Chit Month</button>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="closeModal()" class="py-3 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">Cancel</button>
+            <button type="button" onclick="confirmQuickSpendPreset('${qp.id}')" class="py-3 rounded-xl bg-[#059669] text-white font-extrabold shadow-xs">✓ Confirm & Log</button>
+          </div>
         </div>
       `);
     }
 
-    function toggleChitWonByMe(checked) {
-      const w1Inp = document.getElementById('chit-w1');
-      const statusSel = document.getElementById('chit-status');
-      if (checked) {
-        if (w1Inp && !w1Inp.value.trim()) w1Inp.value = 'You (Self)';
-        if (statusSel) statusSel.value = 'true';
-      } else {
-        if (w1Inp && w1Inp.value.trim() === 'You (Self)') w1Inp.value = '';
-      }
-    }
+    function confirmQuickSpendPreset(presetId) {
+      const qp = (appData.quickSpendPresets || []).find(p => p.id === presetId);
+      if (!qp) return;
+      const amt = Number(document.getElementById('qp-confirm-amt')?.value) || 0;
+      const mode = document.getElementById('qp-confirm-mode')?.value || qp.mode || 'UPI';
+      const note = (document.getElementById('qp-confirm-note')?.value || '').trim() || qp.label;
+      if (amt <= 0) { showToast('Enter a valid amount', true); return; }
 
-    function autoCalcChitPayoutFromBid() {
-      const pool = appData.chitSettings.chitValue || 900000;
-      const bid = Number(document.getElementById('chit-b1')?.value) || 0;
-      const p1Inp = document.getElementById('chit-p1');
-      if (p1Inp && bid > 0 && bid <= pool) {
-        p1Inp.value = pool - bid;
-      }
-    }
+      const dev = getDeviceDateInfo();
+      const targetYear = String(selectedExpenseYear || dev.year);
+      const targetMonthIdx = typeof selectedExpenseMonthIdx === 'number' ? selectedExpenseMonthIdx : dev.monthIdx;
+      const dateStr = (targetYear === dev.year && targetMonthIdx === dev.monthIdx)
+        ? dev.isoDate
+        : `${targetYear}-${String(targetMonthIdx + 1).padStart(2, '0')}-${String(dev.now.getDate()).padStart(2, '0')}`;
 
-    function saveChitMonth(monthNo) {
-      const row = appData.chitSchedule.find(r => r.monthNo === monthNo);
-      if (!row) return;
-      row.wonByMe = Boolean(document.getElementById('chit-won-by-me')?.checked);
-      row.yourContribution = Number(document.getElementById('chit-contrib').value) || 30000;
-      row.completed = document.getElementById('chit-status').value === 'true';
-
-      const bids = [];
-      let w1 = document.getElementById('chit-w1').value.trim();
-      const b1 = Number(document.getElementById('chit-b1').value) || 0;
-      const p1 = Number(document.getElementById('chit-p1').value) || 0;
-      if (row.wonByMe && !w1) w1 = 'You (Self)';
-      if (w1 || b1 > 0 || p1 > 0) bids.push({ winner: w1 || 'Member', bidAmount: b1, payout: p1 });
-
-      if (document.getElementById('chit-two-bids').checked) {
-        const w2 = document.getElementById('chit-w2').value.trim();
-        const b2 = Number(document.getElementById('chit-b2').value) || 0;
-        const p2 = Number(document.getElementById('chit-p2').value) || 0;
-        bids.push({ winner: w2 || 'Member #2', bidAmount: b2, payout: p2 });
-      }
-      row.bids = bids;
-
-      syncLinkedPaymentExpense({
-        refKey: `chit_m_${monthNo}`,
-        active: row.completed,
-        category: 'Chit Fund',
-        amount: row.yourContribution,
-        mode: 'UPI',
-        note: `Chit Fund Month ${monthNo} (${row.month})`
-      });
-
-      saveData(row.wonByMe ? `🏆 Logged your Chit win for Month ${monthNo}!` : `Chit Month ${monthNo} updated!`);
-      closeModal();
-      renderCurrentTab();
-    }
-
-    function toggleCardMonthPaid(cardId) {
-      const card = appData.cards2026.find(c => c.id === cardId);
-      if (!card) return;
-      const cf = getCardCarryForwardInfo(card, selectedCardYear, selectedCardMonthIdx);
-
-      if (cf.effectiveTotalDue > 0) {
-        if (cf.carryForward > 0) {
-          settleCardCarryForwardUpTo(cardId, selectedCardYear, selectedCardMonthIdx);
-        }
-        const dueAmt = Number(card.duesByYear[selectedCardYear][selectedCardMonthIdx]) || 0;
-        if (dueAmt > 0) {
-          card.paidByYear[selectedCardYear][selectedCardMonthIdx] = true;
-          syncLinkedPaymentExpense({
-            refKey: `cc_${card.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
-            active: true,
-            category: 'Credit Card Bill',
-            amount: dueAmt,
-            mode: 'UPI',
-            note: `${card.name} (${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear})`,
-            year: selectedCardYear,
-            monthIdx: selectedCardMonthIdx
-          });
-        }
-        saveData(`${card.name} (${formatINR(cf.effectiveTotalDue)}) paid & deducted!`);
-        renderCurrentTab();
-        return;
-      }
-
-      const currentPaid = Boolean(card.paidByYear[selectedCardYear][selectedCardMonthIdx]);
-      const nextPaid = !currentPaid;
-      card.paidByYear[selectedCardYear][selectedCardMonthIdx] = nextPaid;
-      const dueAmt = Number(card.duesByYear[selectedCardYear][selectedCardMonthIdx]) || 0;
-
-      syncLinkedPaymentExpense({
-        refKey: `cc_${card.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
-        active: nextPaid && dueAmt > 0,
-        category: 'Credit Card Bill',
-        amount: dueAmt,
-        mode: 'UPI',
-        note: `${card.name} (${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear})`,
-        year: selectedCardYear,
-        monthIdx: selectedCardMonthIdx
-      });
-
-      saveData(nextPaid ? `${card.name} marked Paid & Synced!` : `${card.name} marked Unpaid`);
-      renderCurrentTab();
-    }
-
-    function openEditCardDueModal(cardId) {
-      const card = appData.cards2026.find(c => c.id === cardId);
-      if (!card) return;
-      const currentDue = Number(card.duesByYear[selectedCardYear][selectedCardMonthIdx]) || 0;
-      const currentPaid = Boolean(card.paidByYear[selectedCardYear][selectedCardMonthIdx]);
-      const currentPayDateIso = getEffectiveCardPaymentDateIso(card, selectedCardYear, selectedCardMonthIdx);
-
-      openModal(`
-        <h3 class="text-base font-extrabold mb-1">${card.name}</h3>
-        <p class="text-[11px] text-slate-500 mb-3">${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear} Statement Bill & CC Payment Date</p>
-        <div class="space-y-3 text-xs">
-          <div>
-            <label class="font-bold text-slate-500">Statement Amount (₹)</label>
-            <input id="edit-card-due-amt" type="number" step="0.01" value="${currentDue}" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold" />
-          </div>
-          <div>
-            <label class="font-bold text-slate-500">📅 CC Payment Due Date (Calendar)</label>
-            <input id="edit-card-pay-date" type="date" value="${currentPayDateIso}" class="w-full mt-1 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold" />
-            <p class="text-[10px] text-slate-400 mt-1">Default card due day: ${card.dueDay || 'Auto from cycle'} • Tap calendar to customize for ${MONTHS_SHORT[selectedCardMonthIdx]}</p>
-          </div>
-          <label class="flex items-center gap-2 font-bold">
-            <input id="edit-card-due-paid" type="checkbox" ${currentPaid ? 'checked' : ''} />
-            <span>Bill Paid (Auto-sync to Spends)</span>
-          </label>
-          <button onclick="saveCardMonthDue('${card.id}')" class="w-full py-3 rounded-xl bg-[#2563EB] text-white font-extrabold">Update Statement & Payment Date</button>
-        </div>
-      `);
-    }
-
-    function saveCardMonthDue(cardId) {
-      const card = appData.cards2026.find(c => c.id === cardId);
-      if (!card) return;
-      const amt = Number(document.getElementById('edit-card-due-amt').value) || 0;
-      const paid = document.getElementById('edit-card-due-paid').checked;
-      const payDateIso = document.getElementById('edit-card-pay-date')?.value || '';
-
-      card.duesByYear[selectedCardYear][selectedCardMonthIdx] = amt;
-      card.paidByYear[selectedCardYear][selectedCardMonthIdx] = paid;
-      if (!card.dueDatesByYear) card.dueDatesByYear = {};
-      if (!Array.isArray(card.dueDatesByYear[selectedCardYear])) card.dueDatesByYear[selectedCardYear] = Array(12).fill('');
-      card.dueDatesByYear[selectedCardYear][selectedCardMonthIdx] = payDateIso;
-
-      syncLinkedPaymentExpense({
-        refKey: `cc_${card.id}_${selectedCardYear}_${selectedCardMonthIdx}`,
-        active: paid && amt > 0,
-        category: 'Credit Card Bill',
+      appData.expenses.unshift({
+        id: 'ex_qp_' + Date.now(),
+        year: targetYear,
+        monthIdx: targetMonthIdx,
+        date: dateStr,
+        category: qp.category || 'Other Expenses',
+        subCategory: qp.subCategory || qp.label || 'General',
         amount: amt,
-        mode: 'UPI',
-        note: `${card.name} (${MONTHS_SHORT[selectedCardMonthIdx]} ${selectedCardYear})`,
-        year: selectedCardYear,
-        monthIdx: selectedCardMonthIdx
+        mode,
+        note
       });
-
-      saveData('Card bill & payment date updated!');
+      adjustAccountBalanceForSpend(mode, amt, false);
+      saveData(`✓ Logged ${qp.icon || ''} ${note} (${formatINR(amt, 0)})!`);
       closeModal();
       renderCurrentTab();
     }
